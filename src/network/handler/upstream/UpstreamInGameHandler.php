@@ -35,7 +35,6 @@ use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 use pocketmine\network\mcpe\protocol\PlayerActionPacket;
 use pocketmine\network\mcpe\protocol\SetLocalPlayerAsInitializedPacket;
 use pocketmine\network\mcpe\protocol\TextPacket;
-use pocketmine\network\mcpe\protocol\TransferPacket;
 use pocketmine\network\mcpe\protocol\types\PlayerAction;
 use function array_shift;
 use function count;
@@ -172,28 +171,5 @@ class UpstreamInGameHandler extends AbstractUpstreamPacketHandler
 	public function handleClientCacheStatus(ClientCacheStatusPacket $packet) : bool
 	{
 		return true;
-	}
-
-	public function handleTransfer(TransferPacket $packet) : bool
-	{
-		$serverManager = $this->session->getPlayer()?->getServer()->getServerManager();
-		$ipAddress = $packet->address;
-
-		$server = $serverManager->get($ipAddress);
-		if ($server !== null){
-			$this->session->getPlayer()?->transferToBackend($server);
-			return false;
-		}
-
-		$port = $packet->port;
-
-		foreach ($serverManager->getAll() as $data) {
-			if ($data->getAddress() === $ipAddress && $data->getPort() === $port) {
-				$this->session->getPlayer()?->transferToBackend($serverManager->get($data->getName()));
-				break;
-			}
-		}
-
-		return false;
 	}
 }

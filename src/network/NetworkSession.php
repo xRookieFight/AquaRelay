@@ -40,6 +40,7 @@ use pmmp\encoding\ByteBufferReader;
 use pmmp\encoding\ByteBufferWriter;
 use pocketmine\network\mcpe\protocol\ClientboundCloseFormPacket;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
+use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\DisconnectPacket;
 use pocketmine\network\mcpe\protocol\ModalFormRequestPacket;
 use pocketmine\network\mcpe\protocol\PacketDecodeException;
@@ -47,6 +48,7 @@ use pocketmine\network\mcpe\protocol\PacketPool;
 use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\serializer\PacketBatch;
+use pocketmine\network\mcpe\protocol\ServerboundPacket;
 use pocketmine\network\mcpe\protocol\SetTitlePacket;
 use pocketmine\network\mcpe\protocol\TextPacket;
 use pocketmine\network\mcpe\protocol\ToastRequestPacket;
@@ -403,18 +405,21 @@ class NetworkSession
 
 	private function processSinglePacket(string $buffer) : void
 	{
-		$packet = $this->packetPool->getPacket($buffer);
-		if ($packet !== null) {
-			$packet->decode(new ByteBufferReader($buffer), $this->getProtocolId());
+		$handler = $this->handler;
+		if ($handler === null) {
+			return;
+		}
 
-			if ($this->handler !== null) {
-				// the handler is gone if it rejected the player
-				if (!$packet->handle($this->handler) && $this->handler?->shouldForwardUnhandled() === true) {
-					if ($this->player !== null && $this->player->getDownstream() !== null) {
-						$this->player->sendToBackend($packet);
-					}
-				}
-			}
+		$packet = $this->packetPool->getPacket($buffer);
+		// clients have no business sending packets only a server may send, such as a transfer
+		if (!$packet instanceof DataPacket || !$packet instanceof ServerboundPacket) {
+			return;
+		}
+		$packet->decode(new ByteBufferReader($buffer), $this->getProtocolId());
+
+		// the handler is gone if it rejected the player
+		if (!$packet->handle($handler) && $this->handler !== null && $this->handler->shouldForwardUnhandled()) {
+			$this->player?->sendToBackend($packet);
 		}
 	}
 
