@@ -40,8 +40,8 @@ function error(string $message): void
 
 function checkDependencies(): void
 {
-    if (\version_compare('8.1.0', PHP_VERSION) > 0) {
-        error('PHP 8.1.0 or greater is required');
+    if (\version_compare('8.3.0', PHP_VERSION) > 0) {
+        error('PHP 8.3.0 or greater is required');
 
         exit(1);
     }

@@ -25,6 +25,7 @@ declare(strict_types=1);
 namespace aquarelay\network;
 
 use aquarelay\utils\InstanceTrait;
+use function spl_object_id;
 
 class NetworkSessionManager
 {
@@ -32,25 +33,29 @@ class NetworkSessionManager
 		setInstance as private;
 	}
 
+	// keyed by object ID, session IDs are only unique within one transport
+	/** @var NetworkSession[] */
 	private array $sessions = [];
+	/** @var NetworkSession[] */
 	private array $pendingLoginSessions = [];
 
 	public function add(NetworkSession $session) : void
 	{
-		$this->sessions[$session->getSessionId()] = $session;
-		$this->pendingLoginSessions[$session->getSessionId()] = $session;
+		$this->sessions[spl_object_id($session)] = $session;
+		$this->pendingLoginSessions[spl_object_id($session)] = $session;
 	}
 
 	public function markLoginReceived(NetworkSession $session) : void
 	{
-		unset($this->pendingLoginSessions[$session->getSessionId()]);
+		unset($this->pendingLoginSessions[spl_object_id($session)]);
 	}
 
 	public function remove(NetworkSession $session) : void
 	{
-		unset($this->sessions[$session->getSessionId()], $this->pendingLoginSessions[$session->getSessionId()]);
+		unset($this->sessions[spl_object_id($session)], $this->pendingLoginSessions[spl_object_id($session)]);
 	}
 
+	/** @return NetworkSession[] */
 	public function getSessions() : array
 	{
 		return $this->sessions;
@@ -71,8 +76,14 @@ class NetworkSessionManager
 		}
 	}
 
-	public function getSessionById(int $sessionId) : ?NetworkSession
+	public function getSessionById(int $sessionId, TransportType $transport = TransportType::RAKNET) : ?NetworkSession
 	{
-		return $this->sessions[$sessionId] ?? null;
+		foreach ($this->sessions as $session) {
+			if ($session->getSessionId() === $sessionId && $session->getTransportType() === $transport) {
+				return $session;
+			}
+		}
+
+		return null;
 	}
 }

@@ -43,6 +43,7 @@ use pocketmine\network\mcpe\protocol\StopSoundPacket;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
 use pocketmine\network\mcpe\protocol\types\ChunkPosition;
 use pocketmine\network\mcpe\protocol\types\DimensionIds;
+use pocketmine\network\mcpe\protocol\types\GameMode;
 use pocketmine\network\mcpe\protocol\types\GameRule;
 use pocketmine\network\mcpe\protocol\types\LevelEvent;
 use pocketmine\network\mcpe\protocol\types\PlayerListEntry;
@@ -71,7 +72,7 @@ final class PlayerRewriteUtils
 		$session->sendDataPacket(NetworkChunkPublisherUpdatePacket::create($position, $radius, []));
 	}
 
-	public static function injectGameMode(NetworkSession $session, int $gamemode) : void
+	public static function injectGameMode(NetworkSession $session, GameMode $gamemode) : void
 	{
 		if (!$session->isConnected()) {
 			return;
@@ -127,11 +128,9 @@ final class PlayerRewriteUtils
 		$entries = [];
 		foreach ($playerList as $uuid) {
 			/** @var string $uuid */
-			$entry = new PlayerListEntry();
-			$entry->uuid = Uuid::fromString($uuid);
-			$entries[] = $entry;
+			$entries[] = PlayerListEntry::createRemovalEntry(Uuid::fromString($uuid));
 		}
-		$session->sendDataPacket(PlayerListPacket::remove($entries));
+		$session->sendDataPacket(PlayerListPacket::create($entries));
 	}
 
 	public static function injectRemoveAllEffects(NetworkSession $session, int $runtimeId) : void
@@ -234,9 +233,11 @@ final class PlayerRewriteUtils
 			new ChunkPosition($chunkX, $chunkZ),
 			$dimension,
 			1, // subChunkCount
-			false, // clientSubChunkRequestsEnabled
-			null, // usedBlobHashes
-			$buffer
+			null, // subChunkRequestLimit
+			false, // cacheEnabled
+			[], // usedBlobHashes
+			$buffer,
+			false // clientBiomeUpdate
 		);
 	}
 

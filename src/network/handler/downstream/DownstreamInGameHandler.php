@@ -254,8 +254,8 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 	public function handlePlayerList(PlayerListPacket $packet) : bool
 	{
 		$player = $this->getPlayer();
-		foreach ($packet->entries as $entry) {
-			if ($packet->type === PlayerListPacket::TYPE_ADD) {
+		foreach ($packet->getEntries() as $entry) {
+			if ($entry->type === PlayerListPacket::TYPE_ADD) {
 				$player->addPlayerToList($entry->uuid->toString());
 			} else {
 				$player->removePlayerFromList($entry->uuid->toString());

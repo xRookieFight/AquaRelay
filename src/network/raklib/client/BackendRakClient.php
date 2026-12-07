@@ -25,24 +25,10 @@ declare(strict_types=1);
 namespace aquarelay\network\raklib\client;
 
 use aquarelay\lang\TranslationFactory;
-use aquarelay\network\compression\ZlibCompressor;
-use aquarelay\network\encryption\EncryptionContext;
-use aquarelay\network\encryption\EncryptionException;
-use aquarelay\network\encryption\EncryptionUtils;
-use aquarelay\network\PacketBatchDecoder;
+use aquarelay\network\BackendClient;
+use aquarelay\network\BackendHandshakeTrait;
 use aquarelay\network\raklib\RakLibInterface;
 use aquarelay\player\Player;
-use aquarelay\utils\JWTUtils;
-use pmmp\encoding\ByteBufferReader;
-use pmmp\encoding\ByteBufferWriter;
-use pocketmine\network\mcpe\protocol\ClientToServerHandshakePacket;
-use pocketmine\network\mcpe\protocol\DataPacket;
-use pocketmine\network\mcpe\protocol\LoginPacket;
-use pocketmine\network\mcpe\protocol\NetworkSettingsPacket;
-use pocketmine\network\mcpe\protocol\PacketPool;
-use pocketmine\network\mcpe\protocol\RequestNetworkSettingsPacket;
-use pocketmine\network\mcpe\protocol\ServerToClientHandshakePacket;
-use pocketmine\utils\Binary;
 use raklib\client\ClientSocket;
 use raklib\generic\DisconnectReason;
 use raklib\generic\Session;
@@ -64,17 +50,17 @@ use raklib\protocol\PacketSerializer;
 use raklib\protocol\UnconnectedPing;
 use raklib\utils\InternetAddress;
 use Ramsey\Uuid\Uuid;
-use function is_string;
 use function microtime;
 use function min;
 use function ord;
 use function random_int;
-use function strlen;
 use function substr;
 use const PHP_INT_MAX;
 
-final class BackendRakClient extends Session
+final class BackendRakClient extends Session implements BackendClient
 {
+	use BackendHandshakeTrait;
+
 	private const ID_ACK = 0xC0;
 
 	private const ID_USER_PACKET_ENUM = 0x80;
@@ -83,22 +69,15 @@ final class BackendRakClient extends Session
 
 	private ClientSocket $socket;
 
-	private ConnectionState $connState = ConnectionState::UNCONNECTED;
-
 	private int $mtu = self::DEFAULT_MTU;
 
-	/** @var DataPacket[] */
-	private array $sendQueue = [];
-
 	private ?int $rakCookie = null;
-	private bool $compressionEnabled = false;
-	private ?EncryptionContext $encryptionContext = null;
-	private bool $closed = false;
 
 	public function __construct(
 		InternetAddress $address,
-		private Player $player
+		Player $player
 	) {
+		$this->player = $player;
 		$clientId = random_int(1, PHP_INT_MAX);
 		parent::__construct(
 			$player->getNetworkSession()->getLogger(),
@@ -115,20 +94,6 @@ final class BackendRakClient extends Session
 		$this->sendUnconnectedPing();
 	}
 
-	public function isConnected() : bool
-	{
-		return $this->connState === ConnectionState::LOGGED_IN;
-	}
-
-	public function sendGamePacket(DataPacket $packet) : void
-	{
-		if ($this->connState->value < ConnectionState::LOGGED_IN->value) {
-			$this->sendQueue[] = $packet;
-			return;
-		}
-		$this->encodeAndSend($packet);
-	}
-
 	public function tick() : void
 	{
 		if ($this->closed) {
@@ -136,7 +101,8 @@ final class BackendRakClient extends Session
 		}
 
 		try {
-			while (($buf = $this->socket->readPacket()) !== null) {
+			// a transfer sent by the backend closes us while we are still reading
+			while (!$this->closed && ($buf = $this->socket->readPacket()) !== null) {
 				$pid = ord($buf[0]);
 
 				if ($pid < self::ID_USER_PACKET_ENUM) {
@@ -152,7 +118,9 @@ final class BackendRakClient extends Session
 					$this->handlePacket($pk);
 				}
 			}
-			$this->update(microtime(true));
+			if (!$this->closed) {
+				$this->update(microtime(true));
+			}
 		} catch (SocketException $e) {
 			$this->getLogger()->debug("Backend packet reading error: " . $e->getMessage());
 			$this->player->disconnect(TranslationFactory::translate("proxy.backend.read_error", [Uuid::uuid4()->toString()]));
@@ -208,153 +176,22 @@ final class BackendRakClient extends Session
 			$this->state = self::STATE_CONNECTED;
 
 			$this->sendNewIncomingConnection();
-			$this->sendNetworkSettingsRequest();
-			$this->connState = ConnectionState::GAME_HANDSHAKE;
+			$this->startGameHandshake();
 		}
 	}
 
 	protected function onPacketReceive(string $packet) : void
 	{
-		$id = ord($packet[0]);
-		if ($id !== RakLibInterface::MCPE_RAKNET_PACKET_ID_BYTE) {
+		if ($packet === "" || $packet[0] !== RakLibInterface::MCPE_RAKNET_PACKET_ID) {
 			return;
 		}
 
-		if ($this->connState === ConnectionState::GAME_HANDSHAKE) {
-			$this->handleGameHandshake($packet);
-			return;
-		}
-
-		if ($this->connState === ConnectionState::POST_LOGIN) {
-			$this->handlePostLogin($packet);
-			return;
-		}
-
-		$payload = $packet;
-		if ($this->encryptionContext !== null) {
-			try {
-				$payload = $this->encryptionContext->decrypt(substr($packet, 1));
-			} catch (EncryptionException $e) {
-				$this->getLogger()->debug("Failed to decrypt backend packet: " . $e->getMessage());
-				return;
-			}
-		}
-
-		foreach (PacketBatchDecoder::decodeRaw($payload, $this->getLogger(), $this->compressionEnabled) as $buffer) {
-			$pk = PacketPool::getInstance()->getPacket($buffer);
-			if ($pk instanceof DataPacket) {
-				try {
-					$pk->decode(new ByteBufferReader($buffer), $this->player->getProtocol());
-				} catch (\Throwable $e) {
-					$this->getLogger()->debug("Could not decode backend packet, forwarding raw: " . $e->getMessage());
-					$this->player->getNetworkSession()->addToSendBuffer($buffer);
-					continue;
-				}
-				$this->player->handleBackendPacket($pk);
-			}
-		}
-
-		$this->player->getNetworkSession()->flushGamePacketQueue();
+		$this->handleGamePayload(substr($packet, 1));
 	}
 
-	private function handleGameHandshake(string $packet) : void
+	protected function sendGamePayload(string $payload) : void
 	{
-		foreach (PacketBatchDecoder::decodeRaw($packet, $this->getLogger(), false) as $buffer) {
-			$pk = PacketPool::getInstance()->getPacket($buffer);
-			if ($pk instanceof DataPacket) {
-				$pk->decode(new ByteBufferReader($buffer), $this->player->getProtocol());
-				if ($pk instanceof NetworkSettingsPacket) {
-					$this->compressionEnabled = true;
-
-					$this->encodeAndSend($this->getDownstreamLoginPacket());
-
-					$this->connState = ConnectionState::POST_LOGIN;
-					return;
-				}
-
-				$this->player->handleBackendPacket($pk);
-			}
-		}
-	}
-
-	private function handlePostLogin(string $packet) : void
-	{
-		foreach (PacketBatchDecoder::decodeRaw($packet, $this->getLogger(), $this->compressionEnabled) as $buffer) {
-			$pk = PacketPool::getInstance()->getPacket($buffer);
-			if (!($pk instanceof DataPacket)) {
-				continue;
-			}
-
-			try {
-				$pk->decode(new ByteBufferReader($buffer), $this->player->getProtocol());
-			} catch (\Throwable $e) {
-				$this->finishLogin();
-				$this->getLogger()->debug("Could not decode backend packet, forwarding raw: " . $e->getMessage());
-				$this->player->getNetworkSession()->addToSendBuffer($buffer);
-				continue;
-			}
-
-			if ($pk instanceof ServerToClientHandshakePacket && $this->connState === ConnectionState::POST_LOGIN) {
-				$this->completeEncryptionHandshake($pk->jwt);
-				return;
-			}
-
-			$this->finishLogin();
-			$this->player->handleBackendPacket($pk);
-		}
-
-		$this->player->getNetworkSession()->flushGamePacketQueue();
-	}
-
-	private function finishLogin() : void
-	{
-		if ($this->connState !== ConnectionState::LOGGED_IN) {
-			$this->connState = ConnectionState::LOGGED_IN;
-			$this->flushSendQueue();
-		}
-	}
-
-	private function completeEncryptionHandshake(string $jwt) : void
-	{
-		try {
-			[$header, $body] = JWTUtils::parse($jwt);
-			$peerKey = $header['x5u'] ?? null;
-			$salt = $body['salt'] ?? null;
-			if (!is_string($peerKey) || !is_string($salt)) {
-				throw new EncryptionException("ServerToClientHandshake is missing the public key or salt");
-			}
-
-			$key = EncryptionUtils::deriveSharedKey(JWTUtils::b64UrlDecode($salt), $peerKey);
-			$this->encryptionContext = EncryptionContext::fakeGCM($key);
-
-			//ClientToServerHandshake and everything after it must be encrypted.
-			$this->encodeAndSend(ClientToServerHandshakePacket::create());
-
-			$this->connState = ConnectionState::LOGGED_IN;
-			$this->flushSendQueue();
-
-			$this->getLogger()->debug("Backend encryption handshake completed");
-		} catch (\Throwable $e) {
-			$this->getLogger()->error("Backend encryption handshake failed: " . $e->getMessage());
-			$this->player->disconnect(TranslationFactory::translate("proxy.backend.read_error", [Uuid::uuid4()->toString()]));
-		}
-	}
-
-	private function flushSendQueue() : void
-	{
-		foreach ($this->sendQueue as $p) {
-			$this->encodeAndSend($p);
-		}
-		$this->sendQueue = [];
-	}
-
-	private function getDownstreamLoginPacket() : LoginPacket
-	{
-		return EncryptionUtils::createSelfSignedLoginPacket(
-			$this->player->getLoginData(),
-			$this->player->getProtocol(),
-			$this->player->getNetworkSession()->getAddress()
-		);
+		$this->sendEncapsulatedRaw(RakLibInterface::MCPE_RAKNET_PACKET_ID . $payload);
 	}
 
 	protected function onPingMeasure(int $pingMS) : void
@@ -457,47 +294,6 @@ final class BackendRakClient extends Session
 		$pk->useSecurity = false;
 		$this->sendEncapsulated($pk, PacketReliability::RELIABLE_ORDERED, 0, true);
 		$this->connState = ConnectionState::CONNECTING_3;
-	}
-
-	private function sendNetworkSettingsRequest() : void
-	{
-		$packet = RequestNetworkSettingsPacket::create($this->player->getProtocol());
-		$writer = new ByteBufferWriter();
-		$packet->encode($writer, $this->player->getProtocol());
-
-		$payload = $writer->getData();
-
-		$header = Binary::writeUnsignedVarInt(strlen($payload));
-		$batch = $header . $payload;
-
-		$final = RakLibInterface::MCPE_RAKNET_PACKET_ID . $batch;
-
-		$this->sendEncapsulatedRaw($final);
-	}
-
-	private function encodeAndSend(DataPacket $packet) : void
-	{
-		$writer = new ByteBufferWriter();
-		$packet->encode($writer, $this->player->getProtocol());
-		$this->sendBatch($writer->getData());
-	}
-
-	private function sendBatch(string $payload) : void
-	{
-		if (empty($payload)) return;
-
-		$header = Binary::writeUnsignedVarInt(strlen($payload));
-		$batch = $header . $payload;
-
-		$finalPayload = "\x00" . ZlibCompressor::getInstance()->compress($batch);
-
-		if ($this->encryptionContext !== null) {
-			$finalPayload = $this->encryptionContext->encrypt($finalPayload);
-		}
-
-		$final = RakLibInterface::MCPE_RAKNET_PACKET_ID . $finalPayload;
-
-		$this->sendEncapsulatedRaw($final);
 	}
 
 	private function sendEncapsulated(Packet $packet, int $reliability = PacketReliability::RELIABLE, int $orderChannel = 0, bool $immediate = false) : void

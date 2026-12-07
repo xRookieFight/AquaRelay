@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace aquarelay\network\handler\upstream;
 
+use aquarelay\network\TransportType;
 use pocketmine\network\mcpe\protocol\NetworkSettingsPacket;
 use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
@@ -37,7 +38,16 @@ class UpstreamPreLoginHandler extends AbstractUpstreamPacketHandler
 	{
 		$protocolVersion = $packet->getProtocolVersion();
 		if (!$this->isCompatibleProtocol($protocolVersion)) {
-			$this->session->sendDataPacket(PlayStatusPacket::create(PlayStatusPacket::LOGIN_FAILED_SERVER));
+			$this->session->rejectLogin(PlayStatusPacket::LOGIN_FAILED_SERVER, "Unsupported protocol $protocolVersion");
+			return true;
+		}
+
+		$transport = $this->session->getTransportType();
+		if (!$transport->supportsProtocol($protocolVersion)) {
+			$this->session->rejectLogin(
+				$this->session->isNetherNet() ? PlayStatusPacket::LOGIN_FAILED_CLIENT : PlayStatusPacket::LOGIN_FAILED_SERVER,
+				"Protocol $protocolVersion has to use " . TransportType::fromProtocol($protocolVersion)->value . ", but connected over $transport->value"
+			);
 			return true;
 		}
 

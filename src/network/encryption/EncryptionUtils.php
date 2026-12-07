@@ -43,6 +43,7 @@ use function ltrim;
 use function openssl_digest;
 use function openssl_error_string;
 use function openssl_pkey_derive;
+use function openssl_pkey_export;
 use function openssl_pkey_get_details;
 use function openssl_pkey_new;
 use function openssl_sign;
@@ -98,6 +99,15 @@ final class EncryptionUtils
 		}
 
 		return self::$opensslConfigPath;
+	}
+
+	public static function getPrivateKeyPem() : string
+	{
+		if (!openssl_pkey_export(self::getKeyPair(), $pem, null, ["config" => self::getOpenSslConfigPath()])) {
+			throw new EncryptionException("Failed to export the private key: " . (openssl_error_string() ?: "unknown error"));
+		}
+
+		return $pem;
 	}
 
 	public static function getPublicKeyDerBase64() : string

@@ -4,7 +4,7 @@
 	"type": "project",
 	"license": "LGPL-3.0-only",
 	"require": {
-		"php": ">=8.2",
+		"php": ">=8.3",
 		"pocketmine/raklib": "dev-stable",
 		"pocketmine/snooze": "^0.5.0",
 		"aquarelay/raklib-ipc": "dev-master",
@@ -15,6 +15,10 @@
 		"pocketmine/color": "^0.3.0",
 		"pocketmine/log": "^0.4.0",
         "nethergamesmc/bedrock-protocol": "dev-master",
+		"altayofficial/netherlib": "dev-main",
+		"ext-datachannel": "^0.1.0",
+		"ext-gmp": "*",
+		"ext-sockets": "*",
 		"symfony/yaml": "^7.0",
 		"ramsey/uuid": "~4.9.0",
 		"symfony/filesystem": "~6.4.0",
@@ -39,11 +43,15 @@
 	"repositories": [
       {
          "type": "vcs",
-         "url":  "git@github.com:NetherGamesMC/BedrockProtocol.git"
+         "url":  "https://github.com/NetherGamesMC/BedrockProtocol.git"
       },
 	  {
 		 "type": "vcs",
-		 "url":  "git@github.com:xRookieFight/RakLibIpc.git"
+		 "url":  "https://github.com/xRookieFight/RakLibIpc.git"
+	  },
+	  {
+		 "type": "vcs",
+		 "url":  "https://github.com/altayofficial/NetherLib.git"
 	  }
    ],
    "minimum-stability": "dev",

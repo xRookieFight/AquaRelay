@@ -28,12 +28,12 @@ use aquarelay\command\sender\CommandSender;
 use aquarelay\form\Form;
 use aquarelay\form\FormValidationException;
 use aquarelay\lang\TranslationFactory;
+use aquarelay\network\BackendClient;
 use aquarelay\network\handler\downstream\AbstractDownstreamPacketHandler;
 use aquarelay\network\handler\downstream\DownstreamResourcePackHandler;
 use aquarelay\network\handler\downstream\SwitchDownstreamResourcePackHandler;
 use aquarelay\network\NetworkSession;
 use aquarelay\network\protocol\RewriteData;
-use aquarelay\network\raklib\client\BackendRakClient;
 use aquarelay\permission\PermissionHolder;
 use aquarelay\ProxyServer;
 use aquarelay\server\BackendServer;
@@ -54,7 +54,7 @@ class Player implements CommandSender, PermissionHolder
 	public ?int $backendRuntimeId = null;
 	protected UuidInterface $uuid;
 	protected string $xuid = '';
-	private ?BackendRakClient $downstreamConnection = null;
+	private ?BackendClient $downstreamConnection = null;
 	private ?BackendServer $backendServer = null;
 	private ?AbstractDownstreamPacketHandler $handler = null;
 	protected int $formIdCounter = 0;
@@ -121,12 +121,12 @@ class Player implements CommandSender, PermissionHolder
 		return $this->loginData->username;
 	}
 
-	public function setDownstream(BackendRakClient $client) : void
+	public function setDownstream(BackendClient $client) : void
 	{
 		$this->downstreamConnection = $client;
 	}
 
-	public function getDownstream() : ?BackendRakClient
+	public function getDownstream() : ?BackendClient
 	{
 		return $this->downstreamConnection;
 	}
@@ -279,7 +279,7 @@ class Player implements CommandSender, PermissionHolder
 			$this->setHandler(new DownstreamResourcePackHandler($this, $this->proxyServer->getLogger()));
 		}
 
-		$this->upstreamSession->connectBackendTo($server->getAddress(), $server->getPort());
+		$this->upstreamSession->connectBackendTo($server->getAddress(), $server->getPort(), $server->getTransport());
 		$this->getNetworkSession()->getLogger()->info("Transferring to server: {$server->getName()}");
 	}
 
@@ -316,7 +316,8 @@ class Player implements CommandSender, PermissionHolder
 		$this->sendDataPacket(TransferPacket::create(
 			$server->getAddress(),
 			$server->getPort(),
-			false
+			false,
+			null
 		));
 	}
 

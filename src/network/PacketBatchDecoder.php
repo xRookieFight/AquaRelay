@@ -33,41 +33,36 @@ use function substr;
 
 final class PacketBatchDecoder
 {
-	private const MCPE_RAKNET_PACKET_ID = 0xFE;
-
+	/**
+	 * Expects the batch without the RakNet game packet ID. A batch can start with 0xFE on its own, so that
+	 * byte has to be stripped by the transport that added it.
+	 *
+	 * @return \Generator<int, string>
+	 */
 	public static function decodeRaw(string $payload, \Logger $logger, bool $expectCompressionByte = true) : \Generator
 	{
 		if ($payload === "") {
 			return;
 		}
 
-		$offset = 0;
-		if (ord($payload[0]) === self::MCPE_RAKNET_PACKET_ID) {
-			$offset = 1;
-		}
-
-		if (!isset($payload[$offset])) {
-			return;
-		}
-
 		if ($expectCompressionByte) {
-			$compressionType = ord($payload[$offset]);
-			$data = substr($payload, $offset + 1);
+			$compressionType = ord($payload[0]);
+			$data = substr($payload, 1);
 
-			if ($compressionType === CompressionAlgorithm::ZLIB) {
+			if ($compressionType === CompressionAlgorithm::ZLIB->value) {
 				try {
 					$data = ZlibCompressor::getInstance()->decompress($data);
 				} catch (\Throwable $e) {
 					$logger->error("Decompressing error: " . $e->getMessage());
 					return;
 				}
-			} elseif ($compressionType !== CompressionAlgorithm::NONE) {
+			} elseif ($compressionType !== CompressionAlgorithm::NONE->value) {
 				if ($compressionType < 0x80) {
-					$data = substr($payload, $offset);
+					$data = $payload;
 				}
 			}
 		} else {
-			$data = substr($payload, $offset);
+			$data = $payload;
 		}
 
 		if ($data === "") {

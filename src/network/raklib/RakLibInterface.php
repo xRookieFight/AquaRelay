@@ -25,12 +25,15 @@ declare(strict_types=1);
 namespace aquarelay\network\raklib;
 
 use aquarelay\event\default\server\QueryRegenerateEvent;
+use aquarelay\network\NetworkSession;
 use aquarelay\network\raklib\ipc\PthreadsChannelReader;
 use aquarelay\network\raklib\ipc\PthreadsChannelWriter;
+use aquarelay\network\TransportType;
 use aquarelay\ProxyServer;
 use aquarelay\utils\MainLogger;
+use aquarelay\utils\Utils;
 use pmmp\thread\Thread as NativeThread;
-use pocketmine\network\mcpe\protocol\ProtocolInfo;
+use raklib\generic\DisconnectReason;
 use raklib\protocol\EncapsulatedPacket;
 use raklib\protocol\PacketReliability;
 use raklib\server\ipc\RakLibToUserThreadMessageReceiver;
@@ -40,6 +43,7 @@ use function addcslashes;
 use function implode;
 use function random_int;
 use function rtrim;
+use function substr;
 
 class RakLibInterface implements ServerEventListener
 {
@@ -53,16 +57,19 @@ class RakLibInterface implements ServerEventListener
 	private RakLibToUserThreadMessageReceiver $eventReceiver;
 	private UserToRakLibThreadMessageSender $interface;
 
-	/** @var callable(int, string, int, int): void */
+	/** @var NetworkSession[] */
+	private array $sessions = [];
+
+	/** @var callable(int, string, int): NetworkSession */
 	private $onConnect;
 
-	/** @var callable(int, string): void */
+	/** @var callable(NetworkSession, string): void */
 	private $onPacket;
 
-	/** @var callable(int, string): void */
+	/** @var callable(NetworkSession, string): void */
 	private $onDisconnect;
 
-	/** @var callable(int, string): void */
+	/** @var callable(NetworkSession, int): void */
 	private $onPing;
 	private int $rakServerId;
 
@@ -132,17 +139,29 @@ class RakLibInterface implements ServerEventListener
 
 	public function onClientConnect(int $sessionId, string $address, int $port, int $clientID) : void
 	{
-		($this->onConnect)($sessionId, $address, $port, $clientID);
+		$this->sessions[$sessionId] = ($this->onConnect)($sessionId, $address, $port);
 	}
 
 	public function onPacketReceive(int $sessionId, string $packet) : void
 	{
-		($this->onPacket)($sessionId, $packet);
+		$session = $this->sessions[$sessionId] ?? null;
+		if ($session !== null && $packet !== '' && $packet[0] === self::MCPE_RAKNET_PACKET_ID) {
+			($this->onPacket)($session, substr($packet, 1));
+		}
 	}
 
 	public function onClientDisconnect(int $sessionId, int $reason) : void
 	{
-		($this->onDisconnect)($sessionId, $reason);
+		$session = $this->sessions[$sessionId] ?? null;
+		if ($session !== null) {
+			unset($this->sessions[$sessionId]);
+			($this->onDisconnect)($session, match ($reason) {
+				DisconnectReason::CLIENT_DISCONNECT => 'Client disconnected',
+				DisconnectReason::PEER_TIMEOUT => 'Session timed out',
+				DisconnectReason::CLIENT_RECONNECT => 'New session established on same IP and port',
+				default => DisconnectReason::toString($reason)
+			});
+		}
 	}
 
 	public function close(int $sessionId) : void
@@ -167,14 +186,15 @@ class RakLibInterface implements ServerEventListener
 	{
 		$ev = new QueryRegenerateEvent($server->getName(), $server->getSubMotd(), $server->getMaxPlayers(), $server->getOnlinePlayerCount());
 		$ev->call();
+		$protocol = TransportType::RAKNET->getLatestProtocol();
 		$this->interface->setName(
 			implode(
 				';',
 				[
 					'MCPE',
 					rtrim(addcslashes($ev->getName(), ';'), '\\'),
-					ProtocolInfo::CURRENT_PROTOCOL,
-					ProtocolInfo::MINECRAFT_VERSION_NETWORK,
+					$protocol,
+					Utils::protocolIdToVersion($protocol),
 					$ev->getCurrentPlayers(),
 					$ev->getMaxPlayers(),
 					$this->rakServerId,
@@ -187,7 +207,10 @@ class RakLibInterface implements ServerEventListener
 
 	public function onPingMeasure(int $sessionId, int $pingMS) : void
 	{
-		($this->onPing)($sessionId, $pingMS);
+		$session = $this->sessions[$sessionId] ?? null;
+		if ($session !== null) {
+			($this->onPing)($session, $pingMS);
+		}
 	}
 
 	public function onPacketAck(int $sessionId, int $identifierACK) : void {}
