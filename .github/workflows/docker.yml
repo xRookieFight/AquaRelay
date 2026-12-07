@@ -71,6 +71,7 @@ jobs:
         uses: docker/build-push-action@v7.1.0
         with:
           context: ${{ github.workspace }}
+          platforms: linux/amd64
           push: true
           file: ${{ github.workspace }}/docker/Dockerfile
           tags: |

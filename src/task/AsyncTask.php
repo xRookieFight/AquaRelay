@@ -31,6 +31,7 @@ use function array_key_exists;
 use function igbinary_serialize;
 use function igbinary_unserialize;
 use function is_scalar;
+use function is_string;
 use function spl_object_id;
 
 /**
@@ -47,6 +48,7 @@ abstract class AsyncTask extends Runnable
 
 	private ?ThreadSafeArray $progressUpdates = null;
 	private bool|float|int|string|ThreadSafe|null $result = null;
+	private bool $serialized = false;
 	private bool $submitted = false;
 	private bool $finished = false;
 
@@ -62,6 +64,7 @@ abstract class AsyncTask extends Runnable
 	public function run() : void
 	{
 		$this->result = null;
+		$this->serialized = false;
 
 		try {
 			$this->onRun();
@@ -91,6 +94,9 @@ abstract class AsyncTask extends Runnable
 	 */
 	public function getResult() : mixed
 	{
+		if ($this->serialized && is_string($this->result)) {
+			return igbinary_unserialize($this->result);
+		}
 		return $this->result;
 	}
 
@@ -99,7 +105,17 @@ abstract class AsyncTask extends Runnable
 	 */
 	public function setResult(mixed $result) : void
 	{
-		$this->result = is_scalar($result) || ($result === null) || $result instanceof ThreadSafe ? $result : $result;
+		if (is_scalar($result) || $result === null || $result instanceof ThreadSafe) {
+			$this->result = $result;
+			$this->serialized = false;
+		} else {
+			$serialized = igbinary_serialize($result);
+			if ($serialized === null) {
+				throw new \InvalidArgumentException('Result must be serializable');
+			}
+			$this->result = $serialized;
+			$this->serialized = true;
+		}
 	}
 
 	public function setSubmitted() : void
