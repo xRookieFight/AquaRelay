@@ -19,7 +19,18 @@ server-settings:
       port: 19134
       priority: 2 # It will join into lobby-1 which has more priority
 
-  selection-strategy: priority # priority | round-robin | random
+  selection-strategy: priority # priority | round-robin | random | least-players | weighted
+  default-group: "" # Server group used for new connections (empty = all servers)
+  fallback-group: "" # Server group tried after a failed server's own group(s) (empty = none)
+  groups: {}
+  # Example server groups:
+  #   lobby:
+  #     - lobby-1
+  #     - lobby-2
+  #   survival:
+  #     strategy: least-players
+  #     servers:
+  #       - survival-1
 
 permissions:
   default-group: "" # Group automatically assigned to all players (empty = none)

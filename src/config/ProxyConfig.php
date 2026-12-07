@@ -33,6 +33,8 @@ use aquarelay\config\category\ResourcePackSettings;
 use aquarelay\config\category\ServerSettings;
 use Symfony\Component\Yaml\Yaml;
 use function is_array;
+use function is_string;
+use function trim;
 
 readonly class ProxyConfig
 {
@@ -77,8 +79,11 @@ readonly class ProxyConfig
 				(bool) $gameSettings['xbox-auth']
 			),
 			new ServerSettings(
-				(array) $serverSettings["servers"],
-				$serverSettings['selection-strategy']
+				(array) ($serverSettings['servers'] ?? []),
+				(string) ($serverSettings['selection-strategy'] ?? 'priority'),
+				is_array($serverSettings['groups'] ?? null) ? $serverSettings['groups'] : [],
+				self::nonEmptyString($serverSettings['default-group'] ?? null),
+				self::nonEmptyString($serverSettings['fallback-group'] ?? null)
 			),
 			PermissionSettings::fromArray(is_array($permissionSettings) ? $permissionSettings : []),
 			new MiscSettings(
@@ -132,5 +137,14 @@ readonly class ProxyConfig
 	public function getResourcePackSettings() : ResourcePackSettings
 	{
 		return $this->resourcePackSettings;
+	}
+
+	private static function nonEmptyString(mixed $value) : ?string
+	{
+		if (!is_string($value)) {
+			return null;
+		}
+		$trimmed = trim($value);
+		return $trimmed !== '' ? $trimmed : null;
 	}
 }
