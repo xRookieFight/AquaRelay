@@ -32,13 +32,14 @@ use Symfony\Component\Yaml\Yaml;
 use function class_exists;
 use function file_exists;
 use function file_get_contents;
+use function is_array;
 use function is_file;
 use function spl_autoload_register;
 use function str_ends_with;
 use function str_replace;
 use const DIRECTORY_SEPARATOR;
 
-readonly class PharPluginLoader implements PluginLoaderInterface
+readonly class PharPluginLoader implements DescribablePluginLoaderInterface
 {
 	public function __construct(
 		private ProxyServer $server,
@@ -50,7 +51,7 @@ readonly class PharPluginLoader implements PluginLoaderInterface
 		return is_file($path) && str_ends_with($path, '.phar');
 	}
 
-	public function load(string $path) : ?Plugin
+	public function getDescription(string $path) : PluginDescription
 	{
 		$pharPath = "phar://{$path}";
 
@@ -59,11 +60,26 @@ readonly class PharPluginLoader implements PluginLoaderInterface
 		}
 
 		try {
-			$data = Yaml::parse(file_get_contents($pharPath . '/plugin.yml'));
-			$description = PluginDescription::fromYaml($data);
+			$content = file_get_contents($pharPath . '/plugin.yml');
+			if ($content === false) {
+				throw new PluginException("Failed to read 'plugin.yml' in '{$path}'");
+			}
+			$data = Yaml::parse($content);
+			if (!is_array($data)) {
+				throw new PluginException("Invalid 'plugin.yml' format in '{$path}'");
+			}
+			return PluginDescription::fromYaml($data);
+		} catch (PluginException $e) {
+			throw $e;
 		} catch (\Throwable $e) {
-			throw new PluginException("Error loading plugin.yml in '{$path}': {$e->getMessage()}");
+			throw new PluginException("Error loading plugin.yml in '{$path}': {$e->getMessage()}", 0, $e);
 		}
+	}
+
+	public function load(string $path) : ?Plugin
+	{
+		$pharPath = "phar://{$path}";
+		$description = $this->getDescription($path);
 
 		$vendorAutoload = $pharPath . '/vendor/autoload.php';
 		if (file_exists($vendorAutoload)) {
@@ -98,7 +114,7 @@ readonly class PharPluginLoader implements PluginLoaderInterface
 			$plugin->setResourceFolder($pharPath . '/resources');
 			$plugin->onLoad();
 		} catch (\Throwable $e) {
-			throw new PluginException("Error enabling plugin '{$description->getName()}': {$e->getMessage()}");
+			throw new PluginException("Error loading plugin '{$description->getName()}': {$e->getMessage()}", 0, $e);
 		}
 
 		return $plugin;

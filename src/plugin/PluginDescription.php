@@ -24,6 +24,10 @@ declare(strict_types=1);
 
 namespace aquarelay\plugin;
 
+use function array_values;
+use function is_array;
+use function is_string;
+
 /**
  * Stores plugin metadata from plugin.yml.
  */
@@ -69,8 +73,8 @@ class PluginDescription
 		$desc->description = $data['description'] ?? '';
 		$desc->authors = $data['authors'] ?? [];
 		$desc->website = $data['website'] ?? '';
-		$desc->dependencies = $data['depend'] ?? [];
-		$desc->softDependencies = $data['softdepend'] ?? [];
+		$desc->dependencies = is_array($data['depend'] ?? null) ? array_values($data['depend']) : (is_string($data['depend'] ?? null) ? [$data['depend']] : []);
+		$desc->softDependencies = is_array($data['softdepend'] ?? null) ? array_values($data['softdepend']) : (is_string($data['softdepend'] ?? null) ? [$data['softdepend']] : []);
 
 		return $desc;
 	}
