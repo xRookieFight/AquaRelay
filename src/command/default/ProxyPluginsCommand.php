@@ -37,18 +37,18 @@ class ProxyPluginsCommand extends Command
 {
 	public function getBuilder() : CommandBuilder
 	{
-		return new CommandBuilder(
+		return (new CommandBuilder(
 			"proxyplugins",
 			TranslationFactory::translate('command.plugins.description'),
 			"/proxyplugins",
 			["ppl"],
 			DefaultPermissionNames::COMMAND_PROXYPLUGINS
-		);
+		))->addOverload();
 	}
 
 	public function execute(CommandSender $sender, string $label, array $args) : bool
 	{
-		$plugins = $sender->getServer()->getPluginManager()->getPlugins() ?? [];
+		$plugins = $sender->getServer()->getPluginManager()->getPlugins();
 		$count = count($plugins);
 
 		$pluginNames = array_keys($plugins);

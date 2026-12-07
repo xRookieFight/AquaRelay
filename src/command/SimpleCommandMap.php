@@ -34,8 +34,8 @@ use aquarelay\lang\TranslationFactory;
 use aquarelay\plugin\Plugin;
 use aquarelay\ProxyServer;
 use function array_shift;
-use function explode;
 use function str_starts_with;
+use function strlen;
 use function strtolower;
 use function substr;
 use function trim;
@@ -65,7 +65,9 @@ class SimpleCommandMap implements CommandMap {
 
 	public function register(Command $command, ?Plugin $owner = null) : bool {
 		$name = strtolower($command->getName());
-		if (isset($this->commands[$name])) return false;
+		if ($name === '' || isset($this->commands[$name])) {
+			return false;
+		}
 
 		$this->commands[$name] = $command;
 		if ($owner !== null) {
@@ -74,7 +76,7 @@ class SimpleCommandMap implements CommandMap {
 
 		foreach ($command->getAliases() as $alias) {
 			$lowerAlias = strtolower($alias);
-			if (!isset($this->commands[$lowerAlias])) {
+			if ($lowerAlias !== '' && !isset($this->commands[$lowerAlias])) {
 				$this->commands[$lowerAlias] = $command;
 			}
 		}
@@ -114,9 +116,60 @@ class SimpleCommandMap implements CommandMap {
 		return $this->commands[strtolower($name)] ?? null;
 	}
 
+	/**
+	 * Splits a command line into tokens, keeping double quoted arguments intact.
+	 *
+	 * @return list<string>
+	 */
+	public static function parseArguments(string $line) : array
+	{
+		$line = trim($line);
+		if ($line === '') {
+			return [];
+		}
+
+		$tokens = [];
+		$current = '';
+		$inQuotes = false;
+		$hasToken = false;
+		$length = strlen($line);
+
+		for ($i = 0; $i < $length; ++$i) {
+			$ch = $line[$i];
+
+			if ($inQuotes) {
+				if ($ch === '\\' && $i + 1 < $length && ($line[$i + 1] === '"' || $line[$i + 1] === '\\')) {
+					$current .= $line[++$i];
+				} elseif ($ch === '"') {
+					$inQuotes = false;
+				} else {
+					$current .= $ch;
+				}
+			} elseif ($ch === '"') {
+				$inQuotes = true;
+				$hasToken = true;
+			} elseif ($ch === ' ' || $ch === "\t") {
+				if ($hasToken) {
+					$tokens[] = $current;
+					$current = '';
+					$hasToken = false;
+				}
+			} else {
+				$current .= $ch;
+				$hasToken = true;
+			}
+		}
+
+		if ($hasToken) {
+			$tokens[] = $current;
+		}
+
+		return $tokens;
+	}
+
 	public function dispatch(CommandSender $sender, string $line) : bool
 	{
-		$args = explode(" ", trim($line));
+		$args = self::parseArguments($line);
 		$label = array_shift($args);
 
 		if ($label === null) {
@@ -128,7 +181,9 @@ class SimpleCommandMap implements CommandMap {
 		}
 
 		$label = strtolower($label);
-		if (empty($label)) return false;
+		if ($label === '') {
+			return false;
+		}
 
 		$event = new CommandEvent($sender, $label, $args);
 		$event->call();

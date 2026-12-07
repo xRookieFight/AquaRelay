@@ -35,13 +35,13 @@ class ProxyStopCommand extends Command
 {
 	public function getBuilder() : CommandBuilder
 	{
-		return new CommandBuilder(
+		return (new CommandBuilder(
 			"proxystop",
 			TranslationFactory::translate('command.stop.description'),
 			"/proxystop",
 			["ps"],
 			DefaultPermissionNames::COMMAND_PROXYSTOP
-		);
+		))->addOverload();
 	}
 
 	public function execute(CommandSender $sender, string $label, array $args) : bool

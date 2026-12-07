@@ -212,4 +212,112 @@ final class SimpleCommandMapTest extends TestCase
 		self::assertSame('command failure', $loggedExceptions[0]->getMessage());
 		self::assertNotEmpty($messages);
 	}
+
+	public function testQuotedArgumentsInDispatch() : void
+	{
+		$command = new class extends Command {
+			/** @var list<string> */
+			public array $receivedArgs = [];
+
+			public function getBuilder() : CommandBuilder
+			{
+				return new CommandBuilder('greet', 'Greet a player');
+			}
+
+			public function execute(CommandSender $sender, string $label, array $args) : bool
+			{
+				$this->receivedArgs = $args;
+				return true;
+			}
+		};
+
+		$map = new SimpleCommandMap();
+		$map->register($command);
+
+		$messages = [];
+		$sender = $this->makeSender($messages);
+
+		self::assertTrue($map->dispatch($sender, '/greet lobby "Some Player" "hi \"there\""'));
+		self::assertSame(['lobby', 'Some Player', 'hi "there"'], $command->receivedArgs);
+
+		self::assertSame(
+			['say', "I'm", 'here', ''],
+			SimpleCommandMap::parseArguments('say   I\'m   here   ""')
+		);
+	}
+
+	public function testRegisterDuplicateIsCaseInsensitiveAndAliasDoesNotReplaceCommand() : void
+	{
+		$map = new SimpleCommandMap();
+
+		$cmdA = new class extends Command {
+			public function getBuilder() : CommandBuilder
+			{
+				return new CommandBuilder('Alpha', 'First', '', ['al']);
+			}
+
+			public function execute(CommandSender $sender, string $label, array $args) : bool
+			{
+				return true;
+			}
+		};
+
+		$cmdADup = new class extends Command {
+			public function getBuilder() : CommandBuilder
+			{
+				return new CommandBuilder('alpha', 'Duplicate');
+			}
+
+			public function execute(CommandSender $sender, string $label, array $args) : bool
+			{
+				return true;
+			}
+		};
+
+		$cmdB = new class extends Command {
+			public function getBuilder() : CommandBuilder
+			{
+				return new CommandBuilder('Beta', 'Second', '', ['ALPHA', 'be']);
+			}
+
+			public function execute(CommandSender $sender, string $label, array $args) : bool
+			{
+				return true;
+			}
+		};
+
+		self::assertTrue($map->register($cmdA));
+		self::assertFalse($map->register($cmdADup));
+		self::assertTrue($map->register($cmdB));
+
+		self::assertSame($cmdA, $map->getCommand('alpha'));
+		self::assertSame($cmdA, $map->getCommand('ALPHA'));
+		self::assertSame($cmdA, $map->getCommand('al'));
+		self::assertSame($cmdB, $map->getCommand('beta'));
+		self::assertSame($cmdB, $map->getCommand('be'));
+	}
+
+	public function testUnregisterRemovesCommandAndAliases() : void
+	{
+		$map = new SimpleCommandMap();
+
+		$cmd = new class extends Command {
+			public function getBuilder() : CommandBuilder
+			{
+				return new CommandBuilder('custom', 'Custom', '', ['c1', 'c2']);
+			}
+
+			public function execute(CommandSender $sender, string $label, array $args) : bool
+			{
+				return true;
+			}
+		};
+
+		self::assertTrue($map->register($cmd));
+		self::assertTrue($map->unregister('C1'));
+		self::assertNull($map->getCommand('custom'));
+		self::assertNull($map->getCommand('c1'));
+		self::assertNull($map->getCommand('c2'));
+		self::assertFalse($map->unregister('custom'));
+	}
 }

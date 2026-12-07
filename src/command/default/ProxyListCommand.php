@@ -38,13 +38,13 @@ class ProxyListCommand extends Command
 {
 	public function getBuilder() : CommandBuilder
 	{
-		return new CommandBuilder(
+		return (new CommandBuilder(
 			"proxylist",
 			TranslationFactory::translate('command.list.description'),
 			"/proxylist",
 			["plist"],
 			DefaultPermissionNames::COMMAND_PROXYLIST
-		);
+		))->addOverload();
 	}
 
 	public function execute(CommandSender $sender, string $label, array $args) : bool

@@ -33,4 +33,7 @@ interface CommandMap {
 	public function unregister(string $name) : bool;
 	public function dispatch(CommandSender $sender, string $line) : bool;
 	public function getCommand(string $name) : ?Command;
+
+	/** @return Command[] */
+	public function getCommands() : array;
 }
