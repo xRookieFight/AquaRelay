@@ -128,7 +128,7 @@ trait BackendHandshakeTrait
 			}
 		}
 
-		foreach (PacketBatchDecoder::decodeRaw($payload, $logger, $this->compressionEnabled) as $buffer) {
+		foreach (PacketBatchDecoder::decodeRaw($payload, $this->compressionEnabled) as $buffer) {
 			$pk = PacketPool::getInstance()->getPacket($buffer);
 			if ($pk instanceof DataPacket) {
 				try {
@@ -152,7 +152,7 @@ trait BackendHandshakeTrait
 
 	private function handleGameHandshake(string $payload) : void
 	{
-		foreach (PacketBatchDecoder::decodeRaw($payload, $this->player->getNetworkSession()->getLogger(), false) as $buffer) {
+		foreach (PacketBatchDecoder::decodeRaw($payload, false) as $buffer) {
 			$pk = PacketPool::getInstance()->getPacket($buffer);
 			if ($pk instanceof DataPacket) {
 				$pk->decode(new ByteBufferReader($buffer), $this->player->getProtocol());
@@ -186,7 +186,7 @@ trait BackendHandshakeTrait
 	{
 		$logger = $this->player->getNetworkSession()->getLogger();
 
-		foreach (PacketBatchDecoder::decodeRaw($payload, $logger, $this->compressionEnabled) as $buffer) {
+		foreach (PacketBatchDecoder::decodeRaw($payload, $this->compressionEnabled) as $buffer) {
 			$pk = PacketPool::getInstance()->getPacket($buffer);
 			if (!($pk instanceof DataPacket)) {
 				continue;

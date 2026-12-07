@@ -142,13 +142,18 @@ class NetworkSession
 		}
 
 		try {
-			foreach (PacketBatchDecoder::decodeRaw($payload, $this->logger, $this->enableCompression !== null) as $buffer) {
+			foreach (PacketBatchDecoder::decodeRaw($payload, $this->enableCompression !== null) as $buffer) {
 				$this->processSinglePacket($buffer);
 			}
 		} catch (PacketHandlingException | PacketDecodeException $e) {
 			$this->logger->error("Bad packet: " . $e->getMessage());
 			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'));
 			$this->closeLater("Bad packet");
+		} catch (\Throwable $e) {
+			// one player must never be able to take the others down
+			$this->logger->logException($e);
+			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'));
+			$this->closeLater("Internal error");
 		}
 	}
 

@@ -24,8 +24,10 @@ declare(strict_types=1);
 
 namespace aquarelay\network;
 
+use aquarelay\network\compression\DecompressionException;
 use aquarelay\network\compression\ZlibCompressor;
 use pmmp\encoding\ByteBufferReader;
+use pocketmine\network\mcpe\protocol\PacketDecodeException;
 use pocketmine\network\mcpe\protocol\serializer\PacketBatch;
 use pocketmine\network\mcpe\protocol\types\CompressionAlgorithm;
 use function ord;
@@ -38,31 +40,27 @@ final class PacketBatchDecoder
 	 * byte has to be stripped by the transport that added it.
 	 *
 	 * @return \Generator<int, string>
+	 * @throws PacketHandlingException if the batch is corrupt
 	 */
-	public static function decodeRaw(string $payload, \Logger $logger, bool $expectCompressionByte = true) : \Generator
+	public static function decodeRaw(string $payload, bool $expectCompressionByte = true) : \Generator
 	{
 		if ($payload === "") {
 			return;
 		}
 
+		$data = $payload;
 		if ($expectCompressionByte) {
 			$compressionType = ord($payload[0]);
-			$data = substr($payload, 1);
 
 			if ($compressionType === CompressionAlgorithm::ZLIB->value) {
 				try {
-					$data = ZlibCompressor::getInstance()->decompress($data);
-				} catch (\Throwable $e) {
-					$logger->error("Decompressing error: " . $e->getMessage());
-					return;
+					$data = ZlibCompressor::getInstance()->decompress(substr($payload, 1));
+				} catch (DecompressionException $e) {
+					throw PacketHandlingException::wrap($e, "Decompressing error");
 				}
-			} elseif ($compressionType !== CompressionAlgorithm::NONE->value) {
-				if ($compressionType < 0x80) {
-					$data = $payload;
-				}
+			} elseif ($compressionType === CompressionAlgorithm::NONE->value || $compressionType >= 0x80) {
+				$data = substr($payload, 1);
 			}
-		} else {
-			$data = $payload;
 		}
 
 		if ($data === "") {
@@ -70,12 +68,14 @@ final class PacketBatchDecoder
 		}
 
 		try {
-			$stream = new ByteBufferReader($data);
-			foreach (PacketBatch::decodeRaw($stream) as $buffer) {
+			foreach (PacketBatch::decodeRaw(new ByteBufferReader($data)) as $buffer) {
+				if ($buffer === "") {
+					throw new PacketHandlingException("Empty packet in batch");
+				}
 				yield $buffer;
 			}
-		} catch (\Throwable $e) {
-			$logger->debug("Batch decode error: " . $e->getMessage());
+		} catch (PacketDecodeException $e) {
+			throw PacketHandlingException::wrap($e, "Batch decode error");
 		}
 	}
 }

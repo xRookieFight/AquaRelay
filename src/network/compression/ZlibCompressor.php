@@ -45,9 +45,9 @@ final class ZlibCompressor implements Compressor
 	public const DEFAULT_MAX_DECOMPRESSION_SIZE = 8 * 1024 * 1024;
 
 	public function __construct(
-		private int $level,
-		private ?int $minCompressionSize,
-		private int $maxDecompressionSize
+		private int $level = self::DEFAULT_LEVEL,
+		private ?int $minCompressionSize = self::DEFAULT_THRESHOLD,
+		private int $maxDecompressionSize = self::DEFAULT_MAX_DECOMPRESSION_SIZE
 	) {}
 
 	public function getCompressionThreshold() : ?int
@@ -62,11 +62,8 @@ final class ZlibCompressor implements Compressor
 	{
 		$result = @zlib_decode($payload, $this->maxDecompressionSize);
 
-		if ($result === false) {
-			$result = @zlib_decode($payload);
-		}
-
-		if ($result === false) {
+		// zlib only treats the limit as a hint and may go a bit over it
+		if ($result === false || strlen($result) > $this->maxDecompressionSize) {
 			throw new DecompressionException('Failed to decompress data');
 		}
 
@@ -93,10 +90,5 @@ final class ZlibCompressor implements Compressor
 	public function getNetworkId() : int
 	{
 		return CompressionAlgorithm::ZLIB->value;
-	}
-
-	private static function make() : self
-	{
-		return new self(self::DEFAULT_LEVEL, self::DEFAULT_THRESHOLD, self::DEFAULT_MAX_DECOMPRESSION_SIZE);
 	}
 }
