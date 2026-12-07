@@ -138,66 +138,8 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 			return false;
 		}
 
-		$commandMap = $server->getCommandMap();
-
-		$disassembled = AvailableCommandsPacketDisassembler::disassemble($packet);
-		$data = $disassembled->commandData;
-		$softEnums = $disassembled->unusedSoftEnums;
-		$hardEnums = $disassembled->unusedHardEnums;
-
-		foreach ($commandMap->getCommands() as $command) {
-				$exists = false;
-
-				foreach($data as $commandData){
-						if(strtolower($commandData->name) === strtolower($command->getName())){
-								$exists = true;
-								break;
-						}
-				}
-
-				if($exists || $command->getName() === "help" || !$command->testPermission($player)){
-						continue;
-				}
-
-				$name = strtolower($command->getName());
-				$enum = null;
-				$aliases = array_map('strtolower', $command->getAliases());
-
-				if (!empty($aliases)) {
-						if (!in_array($name, $aliases, true)) {
-								$aliases[] = $name;
-						}
-
-						$enum = new CommandHardEnum(
-								ucfirst($name) . "Aliases",
-								$aliases
-						);
-				}
-
-				$commandData = new CommandData(
-						$name,
-						$command->getBuilder()->getDescription(),
-						0,
-						CommandPermissions::NORMAL,
-						$enum,
-						[
-							new CommandOverload(false, [
-								CommandParameter::standard(
-										"args",
-										AvailableCommandsPacket::ARG_TYPE_RAWTEXT,
-										0,
-										true
-								)
-							]),
-						],
-						[]
-				);
-
-				$data[] = $commandData;
-		}
-
 		$this->getPlayer()->sendDataPacket(
-				AvailableCommandsPacketAssembler::assemble($data, $hardEnums, $softEnums)
+			\aquarelay\command\AvailableCommandsBuilder::inject($packet, $server->getCommandMap(), $player)
 		);
 
 		return true;

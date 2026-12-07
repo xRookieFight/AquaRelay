@@ -19,15 +19,45 @@ server-settings:
       port: 19134
       priority: 2 # It will join into lobby-1 which has more priority
 
-  selection-strategy: priority # priority | round-robin | random
+  selection-strategy: priority # priority | round-robin | random | least-players | weighted
+  default-group: "" # Server group used for new connections (empty = all servers)
+  fallback-group: "" # Server group tried after a failed server's own group(s) (empty = none)
+  groups: {}
+  # Example server groups:
+  #   lobby:
+  #     - lobby-1
+  #     - lobby-2
+  #   survival:
+  #     strategy: least-players
+  #     servers:
+  #       - survival-1
 
 permissions:
-  xRookieFight: # Example permissions
-    - aquarelay.command.proxylist
-    - aquarelay.command.transfer.*
-  GabBiswajit:
-    - aquarelay.command.proxystop
-    - aquarelay.command.proxylist
+  default-group: "" # Group automatically assigned to all players (empty = none)
+  groups: {}
+  # Example groups:
+  #   default:
+  #     permissions:
+  #       - aquarelay.command.proxylist
+  #   moderator:
+  #     inherit:
+  #       - default
+  #     permissions:
+  #       - aquarelay.command.transfer.*
+  #       - -aquarelay.command.transfer.other
+  #   admin:
+  #     inherit:
+  #       - moderator
+  #     permissions:
+  #       - "*"
+  players: {}
+  # Example player entries (keyed by XUID or player name):
+  #   "2535412345678901":
+  #     groups:
+  #       - admin
+  #   ExamplePlayer:
+  #     - aquarelay.command.proxylist
+  #     - -aquarelay.command.proxystop
 
 misc-settings:
   debug-mode: false # Enables debug logging for development and troubleshooting
@@ -81,4 +111,4 @@ network-settings:
     handshake-timeout: 30 # Seconds a player has to finish connecting
     verbose-logging: false # Logs the details of every connection, debug-mode has to be enabled too
 
-config-version: 6 # Do not change this.
+config-version: 7 # Do not change this.

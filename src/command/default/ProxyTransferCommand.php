@@ -25,6 +25,7 @@ declare(strict_types=1);
 namespace aquarelay\command\default;
 
 use aquarelay\command\builder\CommandBuilder;
+use aquarelay\command\builder\CommandParam;
 use aquarelay\command\Command;
 use aquarelay\command\sender\CommandSender;
 use aquarelay\lang\TranslationFactory;
@@ -36,13 +37,15 @@ class ProxyTransferCommand extends Command
 {
 	public function getBuilder() : CommandBuilder
 	{
-		return new CommandBuilder(
+		return (new CommandBuilder(
 			"transfer",
 			TranslationFactory::translate('command.transfer.description'),
 			"/transfer <server> [player]",
 			["server"],
 			[DefaultPermissionNames::COMMAND_TRANSFER_SELF, DefaultPermissionNames::COMMAND_TRANSFER_OTHER]
-		);
+		))
+			->addParameter(CommandParam::server('server'))
+			->addParameter(CommandParam::player('player', true));
 	}
 
 	public function execute(CommandSender $sender, string $label, array $args) : bool

@@ -32,6 +32,9 @@ use aquarelay\config\category\PermissionSettings;
 use aquarelay\config\category\ResourcePackSettings;
 use aquarelay\config\category\ServerSettings;
 use Symfony\Component\Yaml\Yaml;
+use function is_array;
+use function is_string;
+use function trim;
 
 readonly class ProxyConfig
 {
@@ -47,16 +50,23 @@ readonly class ProxyConfig
 	public static function load(string $file, string $path) : self
 	{
 		$data = Yaml::parseFile($file);
+		if (!is_array($data)) {
+			$data = [];
+		}
 
-		$configVersion = $data['config-version'] ?? 0;
+		$configVersion = (int) ($data['config-version'] ?? 0);
 
 		if (!ConfigUpdater::getInstance()->isUpToDate($configVersion)) {
 			ConfigUpdater::getInstance()->update($file, $path);
+			$data = Yaml::parseFile($file);
+			if (!is_array($data)) {
+				$data = [];
+			}
 		}
 
 		$gameSettings = $data['game-settings'];
 		$serverSettings = $data['server-settings'];
-		$permissionSettings = $data['permissions'];
+		$permissionSettings = $data['permissions'] ?? [];
 		$miscSettings = $data['misc-settings'];
 		$networkSettings = $data['network-settings'];
 		$resourcePackSettings = $data['resource_pack-settings'];
@@ -69,12 +79,13 @@ readonly class ProxyConfig
 				(bool) $gameSettings['xbox-auth']
 			),
 			new ServerSettings(
-				(array) $serverSettings["servers"],
-				$serverSettings['selection-strategy']
+				(array) ($serverSettings['servers'] ?? []),
+				(string) ($serverSettings['selection-strategy'] ?? 'priority'),
+				is_array($serverSettings['groups'] ?? null) ? $serverSettings['groups'] : [],
+				self::nonEmptyString($serverSettings['default-group'] ?? null),
+				self::nonEmptyString($serverSettings['fallback-group'] ?? null)
 			),
-			new PermissionSettings(
-				(array) $permissionSettings
-			),
+			PermissionSettings::fromArray(is_array($permissionSettings) ? $permissionSettings : []),
 			new MiscSettings(
 				(bool) $miscSettings['debug-mode'],
 				$miscSettings['log-name'],
@@ -131,5 +142,14 @@ readonly class ProxyConfig
 	public function getResourcePackSettings() : ResourcePackSettings
 	{
 		return $this->resourcePackSettings;
+	}
+
+	private static function nonEmptyString(mixed $value) : ?string
+	{
+		if (!is_string($value)) {
+			return null;
+		}
+		$trimmed = trim($value);
+		return $trimmed !== '' ? $trimmed : null;
 	}
 }

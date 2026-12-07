@@ -24,19 +24,64 @@ declare(strict_types=1);
 
 namespace aquarelay\command\builder;
 
-readonly class CommandBuilder {
+use function array_values;
 
+class CommandBuilder {
+
+	/** @var list<list<CommandParam>> */
+	private array $overloads = [];
+
+	/**
+	 * @param string[]                 $aliases
+	 * @param string|string[]|null     $permission
+	 * @param list<list<CommandParam>> $overloads
+	 */
 	public function __construct(
-		private string  $name,
-		private string  $description = "",
-		private string  $usage = "",
-		private array   $aliases = [],
-		private string|array|null $permission = null
-	) {}
+		private readonly string $name,
+		private readonly string $description = "",
+		private readonly string $usage = "",
+		private readonly array $aliases = [],
+		private readonly string|array|null $permission = null,
+		array $overloads = []
+	) {
+		foreach ($overloads as $overload) {
+			$this->overloads[] = array_values($overload);
+		}
+	}
 
 	public function getName() : string { return $this->name; }
 	public function getDescription() : string { return $this->description; }
 	public function getUsage() : string { return $this->usage; }
 	public function getAliases() : array { return $this->aliases; }
 	public function getPermission() : string|array|null { return $this->permission; }
+
+	/**
+	 * Adds a parameter to the first overload, creating it if needed.
+	 */
+	public function addParameter(CommandParam $param) : self
+	{
+		if ($this->overloads === []) {
+			$this->overloads[] = [$param];
+		} else {
+			$this->overloads[0][] = $param;
+		}
+		return $this;
+	}
+
+	/**
+	 * Appends a full overload definition (call with no arguments for a zero parameter overload).
+	 */
+	public function addOverload(CommandParam ...$params) : self
+	{
+		$this->overloads[] = array_values($params);
+		return $this;
+	}
+
+	/**
+	 * @return list<list<CommandParam>>
+	 */
+	public function getOverloads() : array
+	{
+		return $this->overloads;
+	}
 }

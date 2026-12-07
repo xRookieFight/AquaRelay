@@ -25,10 +25,15 @@ declare(strict_types=1);
 namespace aquarelay\command;
 
 use aquarelay\command\sender\CommandSender;
+use aquarelay\plugin\Plugin;
 
 interface CommandMap {
 
-	public function register(Command $command) : bool;
+	public function register(Command $command, ?Plugin $owner = null) : bool;
+	public function unregister(string $name) : bool;
 	public function dispatch(CommandSender $sender, string $line) : bool;
 	public function getCommand(string $name) : ?Command;
+
+	/** @return Command[] */
+	public function getCommands() : array;
 }

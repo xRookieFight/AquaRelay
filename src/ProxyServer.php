@@ -240,6 +240,8 @@ class ProxyServer
 			$this->handlePing(...)
 		);
 
+		$this->serverManager = new ServerManager($this->getConfig()->getServerSettings());
+
 		$pluginsPath = $this->dataPath . 'plugins' . DIRECTORY_SEPARATOR;
 		if (!is_dir($pluginsPath)) {
 			@mkdir($pluginsPath, 0o755, true);
@@ -254,8 +256,6 @@ class ProxyServer
 
 		$this->interface->start();
 		$this->netherNetInterface?->start();
-
-		$this->serverManager = new ServerManager($this->getConfig()->getServerSettings());
 
 		$this->logger->info('Proxy started! (' . round(microtime(true) - $this->startProcessTime, 3) . 's)');
 

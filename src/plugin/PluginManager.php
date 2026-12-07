@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace aquarelay\plugin;
 
+use aquarelay\event\HandlerList;
 use aquarelay\plugin\loader\PluginLoaderInterface;
 use aquarelay\ProxyServer;
 use function class_exists;
@@ -45,11 +46,29 @@ class PluginManager
 	{
 		$this->plugins = $this->loader->loadPlugins();
 
-		foreach ($this->plugins as $plugin) {
+		$descriptions = [];
+		foreach ($this->plugins as $name => $plugin) {
+			$descriptions[$name] = $plugin->getDescription();
+		}
+
+		$resolution = PluginDependencyResolver::resolve($descriptions);
+
+		foreach ($resolution['errors'] as $name => $error) {
+			$this->server->getLogger()->error("Failed to enable plugin {$name}: {$error}");
+		}
+
+		foreach ($resolution['order'] as $name) {
+			$plugin = $this->plugins[$name];
 			try {
 				$this->enablePlugin($plugin);
 			} catch (PluginException $e) {
 				$this->server->getLogger()->error("Failed to enable plugin {$plugin->getName()}: " . $e->getMessage());
+				if ($e->getPrevious() !== null) {
+					$this->server->getLogger()->logException($e->getPrevious());
+				}
+			} catch (\Throwable $e) {
+				$this->server->getLogger()->error("Failed to enable plugin {$plugin->getName()}: " . $e->getMessage());
+				$this->server->getLogger()->logException($e);
 			}
 		}
 	}
@@ -97,8 +116,11 @@ class PluginManager
 
 		$dependencies = $plugin->getDescription()->getDependencies();
 		foreach ($dependencies as $dep) {
+			if (!isset($this->plugins[$dep])) {
+				throw new PluginException("Missing required dependency '{$dep}'");
+			}
 			if (!$this->plugins[$dep]->isEnabled()) {
-				throw new PluginException("Dependency $dep is not enabled");
+				throw new PluginException("Dependency {$dep} is not enabled");
 			}
 		}
 
@@ -106,7 +128,9 @@ class PluginManager
 		try {
 			$plugin->onEnable();
 		} catch (\Throwable $e) {
-			throw new PluginException($e->getMessage());
+			$plugin->setEnabled(false);
+			$this->cleanupPluginResources($plugin);
+			throw new PluginException($e->getMessage(), 0, $e);
 		}
 		$this->server->getLogger()->info('Enabled plugin: ' . $plugin->getName());
 	}
@@ -121,8 +145,22 @@ class PluginManager
 		}
 
 		$plugin->setEnabled(false);
-		$plugin->onDisable();
+		try {
+			$plugin->onDisable();
+		} catch (\Throwable $e) {
+			$this->server->getLogger()->error('Failed to disable plugin ' . $plugin->getName() . ': ' . $e->getMessage());
+			$this->server->getLogger()->logException($e);
+		} finally {
+			$this->cleanupPluginResources($plugin);
+		}
 		$this->server->getLogger()->info('Disabled plugin: ' . $plugin->getName());
+	}
+
+	private function cleanupPluginResources(Plugin $plugin) : void
+	{
+		HandlerList::unregisterPlugin($plugin);
+		$this->server->getCommandMap()->unregisterPlugin($plugin);
+		$this->server->getScheduler()->cancelTasksByPlugin($plugin);
 	}
 
 	/**

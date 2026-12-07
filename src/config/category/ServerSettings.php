@@ -26,16 +26,29 @@ namespace aquarelay\config\category;
 
 final class ServerSettings
 {
+	/**
+	 * @param array<string, mixed> $servers
+	 * @param array<string, mixed> $groups
+	 */
 	public function __construct(
-		private array  $servers,
-		private string $selectionStrategy
+		private array $servers,
+		private string $selectionStrategy,
+		private array $groups = [],
+		private ?string $defaultGroup = null,
+		private ?string $fallbackGroup = null
 	) {}
 
+	/**
+	 * @return array<string, mixed>
+	 */
 	public function getServers() : array
 	{
 		return $this->servers;
 	}
 
+	/**
+	 * @param array<string, mixed> $servers
+	 */
 	public function setServers(array $servers) : void
 	{
 		$this->servers = $servers;
@@ -49,5 +62,41 @@ final class ServerSettings
 	public function setSelectionStrategy(string $strategy) : void
 	{
 		$this->selectionStrategy = $strategy;
+	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	public function getGroups() : array
+	{
+		return $this->groups;
+	}
+
+	/**
+	 * @param array<string, mixed> $groups
+	 */
+	public function setGroups(array $groups) : void
+	{
+		$this->groups = $groups;
+	}
+
+	public function getDefaultGroup() : ?string
+	{
+		return $this->defaultGroup;
+	}
+
+	public function setDefaultGroup(?string $defaultGroup) : void
+	{
+		$this->defaultGroup = $defaultGroup;
+	}
+
+	public function getFallbackGroup() : ?string
+	{
+		return $this->fallbackGroup;
+	}
+
+	public function setFallbackGroup(?string $fallbackGroup) : void
+	{
+		$this->fallbackGroup = $fallbackGroup;
 	}
 }

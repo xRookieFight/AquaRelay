@@ -35,17 +35,19 @@ final readonly class BackendServer
 		private string $address,
 		private int    $port,
 		private int    $priority,
-		private ?TransportType $transport = null
+		private ?TransportType $transport = null,
+		private int    $weight = 1
 	) {}
 
-	public static function create(string $name, string $address, int $port, int $priority, ?TransportType $transport = null) : BackendServer
+	public static function create(string $name, string $address, int $port, int $priority, ?TransportType $transport = null, int $weight = 1) : BackendServer
 	{
 		return new self(
 			$name,
 			$address,
 			$port,
 			$priority,
-			$transport
+			$transport,
+			$weight
 		);
 	}
 
@@ -55,6 +57,7 @@ final readonly class BackendServer
 	public function getPriority() : int { return $this->priority; }
 	/** Returns null if it depends on the version of the player. */
 	public function getTransport() : ?TransportType { return $this->transport; }
+	public function getWeight() : int { return $this->weight; }
 
 	public function isOnline(int $timeout = 5) : bool
 	{
