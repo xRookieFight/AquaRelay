@@ -95,4 +95,4 @@ network-settings:
     handshake-timeout: 30 # Seconds a player has to finish connecting
     verbose-logging: false # Logs the details of every connection, debug-mode has to be enabled too
 
-config-version: 6 # Do not change this.
+config-version: 7 # Do not change this.

@@ -48,11 +48,18 @@ readonly class ProxyConfig
 	public static function load(string $file, string $path) : self
 	{
 		$data = Yaml::parseFile($file);
+		if (!is_array($data)) {
+			$data = [];
+		}
 
-		$configVersion = $data['config-version'] ?? 0;
+		$configVersion = (int) ($data['config-version'] ?? 0);
 
 		if (!ConfigUpdater::getInstance()->isUpToDate($configVersion)) {
 			ConfigUpdater::getInstance()->update($file, $path);
+			$data = Yaml::parseFile($file);
+			if (!is_array($data)) {
+				$data = [];
+			}
 		}
 
 		$gameSettings = $data['game-settings'];
