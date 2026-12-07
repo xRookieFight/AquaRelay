@@ -27,8 +27,11 @@ namespace aquarelay\player;
 use aquarelay\network\NetworkSession;
 use aquarelay\utils\LoginData;
 use pocketmine\network\mcpe\protocol\LoginPacket;
+use Ramsey\Uuid\UuidInterface;
+use function array_filter;
 use function array_values;
 use function spl_object_hash;
+use function strtolower;
 
 class PlayerManager
 {
@@ -55,6 +58,21 @@ class PlayerManager
 		}
 	}
 
+	/**
+	 * Returns everybody who uses the given name or UUID, backends can't have two of them online.
+	 *
+	 * @return Player[]
+	 */
+	public function findByIdentity(string $name, UuidInterface $uuid) : array
+	{
+		$name = strtolower($name);
+
+		return array_filter($this->all(), static fn(Player $player) => strtolower($player->getName()) === $name || $player->getUuid()->equals($uuid));
+	}
+
+	/**
+	 * @return Player[]
+	 */
 	public function all() : array
 	{
 		return array_values($this->players);

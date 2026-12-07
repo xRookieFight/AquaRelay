@@ -37,6 +37,7 @@ use aquarelay\utils\JWTUtils;
 use aquarelay\utils\LoginData;
 use Closure;
 use pocketmine\network\mcpe\protocol\LoginPacket;
+use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\types\login\AuthenticationInfo;
 use pocketmine\network\mcpe\protocol\types\login\AuthenticationType;
@@ -83,8 +84,7 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		try {
 			$verification();
 		} catch (LoginVerificationException $e) {
-			$this->session->disconnect(TranslationFactory::translate('session.login.decode_error', [$e->getMessage()]));
-			$this->session->closeLater('Login failed: ' . $e->getMessage());
+			$this->session->disconnect(TranslationFactory::translate('session.login.decode_error', [$e->getMessage()]), 'Login failed: ' . $e->getMessage());
 		}
 	}
 
@@ -155,9 +155,11 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		$this->checkPublicKey($identity->publicKey);
 
 		if (!$identity->authenticated && $this->session->getServer()->getConfig()->getGameSettings()->getXboxAuth()) {
-			$this->session->disconnect(TranslationFactory::translate('session.login.failed'));
-			$this->session->closeLater('Not signed in to Xbox Live');
+			$this->session->disconnect(TranslationFactory::translate('session.login.failed'), 'Not signed in to Xbox Live');
 
+			return;
+		}
+		if (!$this->makeRoom($identity)) {
 			return;
 		}
 
@@ -180,6 +182,32 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		$this->session->setPlayer($player);
 
 		$this->session->onClientLoginSuccess();
+	}
+
+	/**
+	 * Returns false if the player was turned away, because the proxy is full or somebody is already online as them.
+	 */
+	private function makeRoom(VerifiedIdentity $identity) : bool
+	{
+		$server = $this->session->getServer();
+
+		foreach ($server->getPlayerManager()->findByIdentity($identity->username, $identity->uuid) as $other) {
+			// anybody can claim any name without Xbox Live, so that must not be enough to kick somebody
+			if (!$identity->authenticated) {
+				$this->session->disconnect(TranslationFactory::translate('session.login.already_online'), 'Already online');
+
+				return false;
+			}
+			$other->getNetworkSession()->disconnect(TranslationFactory::translate('session.login.other_location'), 'Logged in from another location');
+		}
+
+		if ($server->getOnlinePlayerCount() >= $server->getMaxPlayers()) {
+			$this->session->rejectLogin(PlayStatusPacket::LOGIN_FAILED_SERVER_FULL, 'The proxy is full');
+
+			return false;
+		}
+
+		return true;
 	}
 
 	/**

@@ -70,6 +70,7 @@ class NetworkSession
 	private string $username = "";
 	private int $ping = -1;
 	private bool $connected = true;
+	private bool $closing = false;
 	private bool $isLoggedIn = false;
 	private ?AbstractUpstreamPacketHandler $handler;
 	private ?Player $player = null;
@@ -161,12 +162,10 @@ class NetworkSession
 			$action();
 		} catch (PacketHandlingException | PacketDecodeException $e) {
 			$this->logger->error("Bad packet: " . $e->getMessage());
-			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'));
-			$this->closeLater("Bad packet");
+			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'), "Bad packet");
 		} catch (\Throwable $e) {
 			$this->logger->logException($e);
-			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'));
-			$this->closeLater("Internal error");
+			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'), "Internal error");
 		}
 	}
 
@@ -256,9 +255,20 @@ class NetworkSession
 		$this->sendBuffer[] = $buffer;
 	}
 
-	public function disconnect(string $reason) : void
+	/**
+	 * Kicks the player. They are gone from the proxy and the backend right away, only the connection stays open for
+	 * a moment so that they can read the reason.
+	 *
+	 * @param string|null $logReason what the log says, if it should be something else than the player sees
+	 */
+	public function disconnect(string $reason, ?string $logReason = null) : void
 	{
+		if ($this->closing || !$this->connected) {
+			return;
+		}
 		$this->sendDataPacket(DisconnectPacket::create(DisconnectReason::CLIENT_DISCONNECT, $reason, ''));
+		$this->closeLater($logReason ?? $reason);
+		$this->removePlayer();
 	}
 
 	/**
@@ -278,6 +288,10 @@ class NetworkSession
 	 */
 	public function closeLater(string $reason) : void
 	{
+		if ($this->closing) {
+			return;
+		}
+		$this->closing = true;
 		$this->setHandler(null);
 		$this->server->getScheduler()->scheduleDelayed(fn() => $this->close($reason), self::CLOSE_DELAY_TICKS);
 	}
@@ -442,16 +456,22 @@ class NetworkSession
 		$this->connected = false;
 		$this->logger->info("Session disconnected: $reason");
 
-		$player = $this->getPlayer();
-		if ($player !== null) {
-			$event = new PlayerQuitEvent($player);
-			$event->call();
-
-			$player->getDownstream()?->disconnect();
-		}
-
+		$this->removePlayer();
 		$this->manager->remove($this);
+	}
+
+	private function removePlayer() : void
+	{
+		$player = $this->server->getPlayerManager()->getPlayerBySession($this);
+		if ($player === null) {
+			return;
+		}
 		$this->server->getPlayerManager()->removePlayer($this);
+
+		$event = new PlayerQuitEvent($player);
+		$event->call();
+
+		$player->getDownstream()?->disconnect();
 	}
 
 	public function getLogger() : \PrefixedLogger
