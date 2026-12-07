@@ -13,6 +13,7 @@ server-settings:
       address: 127.0.0.1 # IP address of the server
       port: 19133 # Port of the server
       priority: 1 # Priority of the server
+      transport: auto # raknet | nethernet | auto (NetherNet for 1.26.50 and newer players, RakNet for the others)
     lobby-2:
       address: 127.0.0.1
       port: 19134
@@ -51,4 +52,28 @@ network-settings:
   compression-level: 6 # Compression level used for network packets (higher = more compression)
   max-mtu: 1492 # Maximum MTU size for RakNet packets
 
-config-version: 5 # Do not change this.
+  # NetherNet is the transport of clients on 1.26.50 and newer, older ones use RakNet
+  # It needs the datachannel PHP extension
+  nethernet:
+    enabled: true # If disabled, only clients older than 1.26.50 can join
+    discovery-port: 7551 # UDP port for LAN discovery, clients only look at 7551
+    signalling-port: 0 # TCP port players join through (0 = same as the bind port)
+    udp-port: 0 # One UDP port shared by the traffic of all players, it can't be the bind port (0 = a free port for each player)
+    udp-port-range: "" # UDP ports to pick from when udp-port is 0, for example "30000-30999" (empty = any free port)
+    require-identity: auto # Only accept clients which sign their connection. true | false | auto (same as xbox-auth)
+    ice-servers: [] # STUN and TURN servers, for example ["stun:stun.example.com:3478"]
+    ice-username: "" # Username for the TURN servers
+    ice-password: "" # Password for the TURN servers
+    relay-only: false # Sends all traffic through the TURN servers
+    interfaces: [] # Local addresses to use for player traffic (empty = all of them)
+    advertise-addresses: [] # Addresses told to players who join by IP, set your public IP here if you are behind NAT
+    identity-key: "" # File of the key that identifies this proxy to clients, it is created if missing (empty = identity.key)
+    identity-domain: "" # Name shown when a client asks to trust this proxy (empty = motd)
+    tls-certificate: "" # Certificate file to serve signalling over HTTPS (empty = plain HTTP)
+    tls-key: "" # Private key file of the certificate
+    max-pending-negotiations: 64 # Maximum number of players that can be connecting at the same time
+    max-negotiations-per-address: 32 # The same limit for a single IP address
+    handshake-timeout: 30 # Seconds a player has to finish connecting
+    verbose-logging: false # Logs the details of every connection, debug-mode has to be enabled too
+
+config-version: 6 # Do not change this.

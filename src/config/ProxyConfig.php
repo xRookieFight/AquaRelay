@@ -26,6 +26,7 @@ namespace aquarelay\config;
 
 use aquarelay\config\category\GameSettings;
 use aquarelay\config\category\MiscSettings;
+use aquarelay\config\category\NetherNetSettings;
 use aquarelay\config\category\NetworkSettings;
 use aquarelay\config\category\PermissionSettings;
 use aquarelay\config\category\ResourcePackSettings;
@@ -86,7 +87,8 @@ readonly class ProxyConfig
 				(int) $networkSettings['bind']['port'],
 				(int) $networkSettings['batch-threshold'],
 				(int) $networkSettings['compression-level'],
-				(int) $networkSettings['max-mtu']
+				(int) $networkSettings['max-mtu'],
+				NetherNetSettings::fromArray((array) ($networkSettings['nethernet'] ?? []))
 			),
 			new ResourcePackSettings(
 				(bool) $resourcePackSettings['enabled'],

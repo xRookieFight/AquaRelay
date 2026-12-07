@@ -35,7 +35,8 @@
 ---
 
 ## Requirements
-- **PHP 8.1 or higher**
+- **PHP 8.3 or higher**
+- The [datachannel](https://github.com/altayofficial/ext-datachannel) PHP extension, for players on 1.26.50 and newer
 - Supported OS: Linux, macOS, Windows
 - A Bedrock-compatible server (PocketMine-MP / Nukkit / PowerNukkitX)
 
@@ -48,7 +49,7 @@ You can download the latest release from:
 https://github.com/AquaRelay/AquaRelay/releases
 
 ### Setup
-1. Download PHP (minimum 8.1)
+1. Download PHP (minimum 8.3)
 2. Make a folder of your server. Put the `AquaRelay.phar` file and start script files into the folder.
 3. Start the server using the start script files.
 4. Change the `config.yml` file

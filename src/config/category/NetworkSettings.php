@@ -31,7 +31,8 @@ final class NetworkSettings
 		private int $bindPort,
 		private int $batchThreshold,
 		private int $compressionLevel,
-		private int $maxMtu
+		private int $maxMtu,
+		private NetherNetSettings $netherNetSettings = new NetherNetSettings()
 	) {}
 
 	public function getBindAddress() : string
@@ -82,5 +83,10 @@ final class NetworkSettings
 	public function setMaxMtu(int $maxMtu) : void
 	{
 		$this->maxMtu = $maxMtu;
+	}
+
+	public function getNetherNetSettings() : NetherNetSettings
+	{
+		return $this->netherNetSettings;
 	}
 }

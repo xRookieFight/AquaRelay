@@ -92,7 +92,7 @@ final class ZlibCompressor implements Compressor
 
 	public function getNetworkId() : int
 	{
-		return CompressionAlgorithm::ZLIB;
+		return CompressionAlgorithm::ZLIB->value;
 	}
 
 	private static function make() : self

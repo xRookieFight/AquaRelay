@@ -49,7 +49,7 @@ Using labels is recommended to find suitable tasks.
 
 1. Fork the repository
 2. Clone your fork locally
-3. Install **PHP 8.1** (if not)
+3. Install **PHP 8.3** (if not)
 
 ### Development workflow
 

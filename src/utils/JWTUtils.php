@@ -61,11 +61,11 @@ class JWTUtils
 		$v = self::split($token);
 		$header = json_decode(self::b64UrlDecode($v[0]), true);
 		if (!is_array($header)) {
-			throw new JwtException('Failed to decode JWT header JSON: ' . json_last_error_msg());
+			throw new JWTException('Failed to decode JWT header JSON: ' . json_last_error_msg());
 		}
 		$body = json_decode(self::b64UrlDecode($v[1]), true);
 		if (!is_array($body)) {
-			throw new JwtException('Failed to decode JWT payload JSON: ' . json_last_error_msg());
+			throw new JWTException('Failed to decode JWT payload JSON: ' . json_last_error_msg());
 		}
 		$signature = self::b64UrlDecode($v[2]);
 

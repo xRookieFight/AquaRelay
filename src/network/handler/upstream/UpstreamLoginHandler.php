@@ -38,6 +38,7 @@ use pocketmine\network\mcpe\protocol\types\login\AuthenticationInfo;
 use pocketmine\network\mcpe\protocol\types\login\AuthenticationType;
 use pocketmine\network\mcpe\protocol\types\login\legacy\LegacyAuthChain;
 use pocketmine\network\mcpe\protocol\types\login\legacy\LegacyAuthIdentityData;
+use pocketmine\network\mcpe\protocol\types\login\openid\SelfSignedJwtBody;
 use pocketmine\network\mcpe\protocol\types\login\openid\XboxAuthJwtBody;
 use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
@@ -46,16 +47,25 @@ use function count;
 use function gettype;
 use function is_array;
 use function is_object;
+use function is_string;
 use function json_decode;
 use function md5;
 use function ord;
 use function var_export;
+use function version_compare;
 use const JSON_THROW_ON_ERROR;
 
 class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 {
 	public function handleLogin(LoginPacket $packet) : bool
 	{
+		// 1.26.40 clients announce the 1.26.44 protocol but don't speak it, only the game version tells them apart
+		if ($this->session->getProtocolId() === ProtocolInfo::PROTOCOL_1_26_44
+			&& version_compare($this->getClientDataString($packet, 'GameVersion'), '1.26.44', '<')
+		) {
+			$this->session->setProtocolId(ProtocolInfo::PROTOCOL_1_26_40);
+		}
+
 		if ($this->session->getProtocolId() >= ProtocolInfo::PROTOCOL_1_21_93) {
 			$authInfo = $this->parseAuthInfo($packet->authInfoJson);
 		} elseif ($this->session->getProtocolId() >= ProtocolInfo::PROTOCOL_1_21_90) {
@@ -72,6 +82,7 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 			try {
 				[, $clientDataClaims] = JWTUtils::parse($authInfo->Token);
 				$clientData = $this->mapXboxTokenBody($clientDataClaims);
+				$this->checkPublicKey($clientData->cpk);
 
 				$loginData = new LoginData(
 					username: $clientData->xname,
@@ -91,13 +102,22 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 
 			} catch (\Exception $e) {
 				$this->session->disconnect(TranslationFactory::translate('session.login.decode_error', [$e->getMessage()]));
+				$this->session->closeLater('Login failed: ' . $e->getMessage());
 
 				return false;
 			}
 		} elseif ($authInfo->AuthenticationType === AuthenticationType::SELF_SIGNED->value) {
 			if (ProxyServer::getInstance()->getConfig()->getGameSettings()->getXboxAuth()) {
 				$this->session->disconnect(TranslationFactory::translate('session.login.failed'));
+				$this->session->closeLater('Not signed in to Xbox Live');
 				return false;
+			}
+
+			if (($authInfo->Certificate ?? '') === '') {
+				$this->handleSelfSignedToken($packet, $authInfo->Token);
+				$this->session->onClientLoginSuccess();
+
+				return true;
 			}
 
 			try {
@@ -154,6 +174,8 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 				}
 			}
 
+			$this->checkPublicKey($claimsArray['identityPublicKey'] ?? null);
+
 			try {
 				$claims = $this->defaultJsonMapper("Self-signed auth JWT 'extraData'")->map($claimsArray['extraData'], new LegacyAuthIdentityData());
 			} catch (\JsonMapper_Exception $e) {
@@ -186,6 +208,73 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		$this->session->onClientLoginSuccess();
 
 		return true;
+	}
+
+	/**
+	 * Newer clients put a self signed token where the certificate chain used to be.
+	 *
+	 * @throws PacketHandlingException
+	 */
+	private function handleSelfSignedToken(LoginPacket $packet, string $token) : void
+	{
+		try {
+			[, $claimsArray] = JWTUtils::parse($token);
+			$claims = $this->defaultJsonMapper('Self-signed token JSON')->map($claimsArray, new SelfSignedJwtBody());
+		} catch (JWTException | \JsonMapper_Exception $e) {
+			throw PacketHandlingException::wrap($e, 'Error parsing self-signed token');
+		}
+		$this->checkPublicKey($claims->cpk);
+
+		if (!Uuid::isValid($claims->leguuid)) {
+			throw new PacketHandlingException('Invalid UUID string in self-signed token: ' . $claims->leguuid);
+		}
+		$username = $claims->xname !== '' ? $claims->xname : $this->getClientDataString($packet, 'ThirdPartyName');
+
+		$loginData = new LoginData(
+			username: $username,
+			uuid: Uuid::fromString($claims->leguuid),
+			xuid: '',
+			chainData: json_decode($packet->authInfoJson, true),
+			clientData: $packet->clientDataJwt,
+			protocolVersion: $packet->protocol
+		);
+
+		$this->session->getLogger()->info("Player: " . Colors::AQUA . $username);
+		$this->session->setUsername($username);
+		$this->session->getLogger()->setPrefix("NetworkSession: " . $this->session->getDisplayName());
+		$player = ProxyServer::getInstance()->getPlayerManager()->createPlayer($this->session, $loginData, $packet);
+		$this->session->setPlayer($player);
+	}
+
+	/**
+	 * A login captured somewhere else can't be replayed over NetherNet, the client already proved which key it owns.
+	 *
+	 * @throws PacketHandlingException
+	 */
+	private function checkPublicKey(mixed $publicKey) : void
+	{
+		$expected = $this->session->getAuthenticatedPublicKey();
+		if ($expected !== null && $publicKey !== $expected) {
+			throw new PacketHandlingException('The login key does not match the key of the connection');
+		}
+	}
+
+	/**
+	 * @throws PacketHandlingException
+	 */
+	private function getClientDataString(LoginPacket $packet, string $name) : string
+	{
+		try {
+			[, $clientData] = JWTUtils::parse($packet->clientDataJwt);
+		} catch (JWTException $e) {
+			throw PacketHandlingException::wrap($e, 'Error parsing client data');
+		}
+		$value = $clientData[$name] ?? null;
+		if (!is_string($value)) {
+			throw new PacketHandlingException("Expected \"$name\" to be a string in the client data");
+		}
+
+		return $value;
 	}
 
 	/**

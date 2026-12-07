@@ -25,9 +25,11 @@ declare(strict_types=1);
 namespace aquarelay\server;
 
 use aquarelay\config\category\ServerSettings;
+use aquarelay\network\TransportType;
 use function array_rand;
 use function array_values;
 use function count;
+use function is_string;
 use function usort;
 
 class ServerManager
@@ -40,8 +42,18 @@ class ServerManager
 	public function __construct(private readonly ServerSettings $serverSettings)
 	{
 		foreach ($this->serverSettings->getServers() as $name => $data) {
-			$this->servers[$name] = BackendServer::create($name, $data["address"], $data["port"], $data["priority"]);
+			$this->servers[$name] = BackendServer::create($name, $data["address"], $data["port"], $data["priority"], $this->parseTransport((string) $name, $data["transport"] ?? "auto"));
 		}
+	}
+
+	private function parseTransport(string $name, mixed $value) : ?TransportType
+	{
+		if ($value === "auto") {
+			return null;
+		}
+
+		return (is_string($value) ? TransportType::tryFrom($value) : null)
+			?? throw new ServerException("Invalid transport of server '$name', expected raknet, nethernet or auto");
 	}
 
 	/** @return BackendServer[] */

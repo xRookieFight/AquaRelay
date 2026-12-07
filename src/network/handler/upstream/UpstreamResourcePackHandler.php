@@ -166,9 +166,11 @@ class UpstreamResourcePackHandler extends AbstractUpstreamPacketHandler
 			new ChunkPosition(0, 0),
 			0,
 			1,
-			false,
 			null,
-			"\x01\x00\x00"
+			false,
+			[],
+			"\x01\x00\x00",
+			false
 		);
 		$this->session->sendDataPacket($chunkPk, false);
 

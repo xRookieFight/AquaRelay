@@ -32,10 +32,15 @@ use aquarelay\event\default\server\ServerStopEvent;
 use aquarelay\lang\Language;
 use aquarelay\lang\TranslationFactory;
 use aquarelay\network\compression\ZlibCompressor;
+use aquarelay\network\nethernet\client\NetherNetClientManager;
+use aquarelay\network\nethernet\NetherNetInterface;
+use aquarelay\network\nethernet\NetherNetPacketSender;
+use aquarelay\network\nethernet\NetherNetServerFactory;
 use aquarelay\network\NetworkSession;
 use aquarelay\network\NetworkSessionManager;
 use aquarelay\network\raklib\RakLibInterface;
 use aquarelay\network\raklib\RakLibPacketSender;
+use aquarelay\network\TransportType;
 use aquarelay\permission\PermissionManager;
 use aquarelay\player\Player;
 use aquarelay\player\PlayerManager;
@@ -55,9 +60,9 @@ use pmmp\thread\ThreadSafeArray;
 use pocketmine\network\mcpe\protocol\PacketPool;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\snooze\SleeperHandler;
-use raklib\generic\DisconnectReason;
 use function count;
 use function error_get_last;
+use function extension_loaded;
 use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
@@ -65,18 +70,18 @@ use function fwrite;
 use function is_dir;
 use function microtime;
 use function mkdir;
-use function ord;
+use function random_int;
 use function register_shutdown_function;
 use function round;
 use function set_exception_handler;
 use function strtolower;
-use function substr;
 use const DIRECTORY_SEPARATOR;
 use const E_COMPILE_ERROR;
 use const E_CORE_ERROR;
 use const E_ERROR;
 use const E_PARSE;
 use const E_USER_ERROR;
+use const PHP_INT_MAX;
 use const STDERR;
 
 class ProxyServer
@@ -85,6 +90,8 @@ class ProxyServer
 	public const VERSION = '1.0.2'; // Semver
 	public const IS_DEVELOPMENT = false;
 	public RakLibInterface $interface;
+	private ?NetherNetInterface $netherNetInterface = null;
+	private NetherNetClientManager $netherNetClientManager;
 	private MainLogger $logger;
 	private ProxyConfig $config;
 	private Language $language;
@@ -202,6 +209,20 @@ class ProxyServer
 			$this->handlePing(...)
 		);
 
+		$this->logger->info('Initializing NetherNet Interface...');
+		$this->netherNetClientManager = new NetherNetClientManager(
+			$this->logger,
+			$this->getConfig()->getNetworkSettings()->getNetherNetSettings()->isVerboseLogging()
+		);
+		$this->netherNetInterface = $this->createNetherNetInterface();
+		$this->netherNetInterface?->setName($this);
+		$this->netherNetInterface?->setHandlers(
+			$this->handleNetherNetConnect(...),
+			$this->handlePacket(...),
+			$this->handleDisconnect(...),
+			$this->handlePing(...)
+		);
+
 		$pluginsPath = $this->dataPath . 'plugins' . DIRECTORY_SEPARATOR;
 		if (!is_dir($pluginsPath)) {
 			@mkdir($pluginsPath, 0o755, true);
@@ -215,6 +236,7 @@ class ProxyServer
 		$this->logger->info("Listening on {$this->getAddress()}:{$this->getPort()}");
 
 		$this->interface->start();
+		$this->netherNetInterface?->start();
 
 		$this->serverManager = new ServerManager($this->getConfig()->getServerSettings());
 
@@ -377,6 +399,27 @@ class ProxyServer
 		return $this->sleeper;
 	}
 
+	public function getRakLibInterface() : RakLibInterface
+	{
+		return $this->interface;
+	}
+
+	/**
+	 * Returns null if NetherNet is disabled or not available.
+	 */
+	public function getNetherNetInterface() : ?NetherNetInterface
+	{
+		return $this->netherNetInterface;
+	}
+
+	/**
+	 * Returns the transport shared by all NetherNet connections to backends.
+	 */
+	public function getNetherNetClientManager() : NetherNetClientManager
+	{
+		return $this->netherNetClientManager;
+	}
+
 	public function handleConsoleInput() : void
 	{
 		while (($line = $this->consoleQueue->shift()) !== null) {
@@ -429,6 +472,8 @@ class ProxyServer
 		$this->taskScheduler->cancelAllTasks();
 		$this->taskScheduler->shutdown();
 
+		$this->netherNetClientManager->shutdown();
+		$this->netherNetInterface?->shutdown();
 		$this->interface->shutdown();
 
 		$duration = round(microtime(true) - $shutdownStart, 3);
@@ -446,6 +491,7 @@ class ProxyServer
 				$now = microtime(true);
 
 				$this->interface->tick();
+				$this->netherNetInterface?->tick();
 
 				if ($now >= $nextTick) {
 					$this->tick();
@@ -484,6 +530,7 @@ class ProxyServer
 	{
 		$this->getScheduler()->processAll();
 		$this->handleConsoleInput();
+		$this->netherNetClientManager->tick();
 
 		foreach (NetworkSessionManager::getInstance()->getSessions() as $session) {
 			$player = $session->getPlayer();
@@ -491,7 +538,42 @@ class ProxyServer
 		}
 	}
 
-	private function handleConnect(int $sessionId, string $ip, int $port) : void
+	private function createNetherNetInterface() : ?NetherNetInterface
+	{
+		$settings = $this->getConfig()->getNetworkSettings()->getNetherNetSettings();
+		if (!$settings->isEnabled()) {
+			$this->logger->info('NetherNet is disabled, players on 1.26.50 and newer cannot join');
+
+			return null;
+		}
+		if (!extension_loaded('datachannel')) {
+			$this->logger->warning('The datachannel PHP extension is not installed, players on 1.26.50 and newer cannot join');
+
+			return null;
+		}
+
+		$networkId = random_int(1, PHP_INT_MAX);
+
+		$factory = NetherNetServerFactory::create(
+			$settings,
+			$this->logger,
+			$networkId,
+			$this->dataPath,
+			$this->getAddress(),
+			$this->getPort(),
+			$this->getName(),
+			$this->getMotd(),
+			$this->getSubMotd(),
+			$this->getMaxPlayers(),
+			$this->getConfig()->getGameSettings()->getXboxAuth()
+		);
+
+		$this->logger->info("NetherNet signalling uses TCP {$this->getAddress()}:{$factory->getSignallingPort()}");
+
+		return new NetherNetInterface($this->logger, $factory, $networkId);
+	}
+
+	private function handleConnect(int $sessionId, string $ip, int $port) : NetworkSession
 	{
 		$session = new NetworkSession(
 			$this,
@@ -504,30 +586,41 @@ class ProxyServer
 		);
 
 		$session->getLogger()->info("Session opened");
+
+		return $session;
 	}
 
-	private function handlePacket(int $sessionId, string $payload) : void
+	private function handleNetherNetConnect(int $sessionId, string $ip, int $port, ?string $authenticatedPublicKey) : NetworkSession
 	{
-		if (ord($payload[0]) !== RakLibInterface::MCPE_RAKNET_PACKET_ID_BYTE) return;
+		$session = new NetworkSession(
+			$this,
+			NetworkSessionManager::getInstance(),
+			PacketPool::getInstance(),
+			new NetherNetPacketSender($sessionId, $this->netherNetInterface),
+			$ip,
+			$port,
+			$sessionId,
+			TransportType::NETHERNET,
+			$authenticatedPublicKey
+		);
 
-		$session = NetworkSessionManager::getInstance()->getSessionById($sessionId);
-		$session?->handleEncodedPacket(substr($payload, 1));
+		$session->getLogger()->info("Session opened over NetherNet");
+
+		return $session;
 	}
 
-	private function handleDisconnect(int $sessionId, int $reason) : void
+	private function handlePacket(NetworkSession $session, string $payload) : void
 	{
-		$session = NetworkSessionManager::getInstance()->getSessionById($sessionId);
-		$reason = match ($reason){
-			DisconnectReason::CLIENT_DISCONNECT => "Client disconnected",
-			DisconnectReason::PEER_TIMEOUT => "Session timed out",
-			DisconnectReason::CLIENT_RECONNECT => "New session established on same IP and port"
-		};
-		$session?->onDisconnect($reason);
+		$session->handleEncodedPacket($payload);
 	}
 
-	private function handlePing(int $sessionId, int $ping) : void
+	private function handleDisconnect(NetworkSession $session, string $reason) : void
 	{
-		$session = NetworkSessionManager::getInstance()->getSessionById($sessionId);
-		$session?->setPing($ping);
+		$session->onDisconnect($reason);
+	}
+
+	private function handlePing(NetworkSession $session, int $ping) : void
+	{
+		$session->setPing($ping);
 	}
 }

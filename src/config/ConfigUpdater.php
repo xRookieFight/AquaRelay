@@ -34,7 +34,7 @@ class ConfigUpdater
 {
 	use InstanceTrait;
 
-	public const CONFIG_VERSION = 5;
+	public const CONFIG_VERSION = 6;
 
 	public function isUpToDate(int $configVersion) : bool
 	{

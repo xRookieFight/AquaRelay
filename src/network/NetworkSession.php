@@ -26,11 +26,13 @@ namespace aquarelay\network;
 
 use aquarelay\event\default\player\PlayerQuitEvent;
 use aquarelay\form\Form;
+use aquarelay\lang\TranslationFactory;
 use aquarelay\network\compression\ZlibCompressor;
 use aquarelay\network\handler\upstream\AbstractUpstreamPacketHandler;
 use aquarelay\network\handler\upstream\UpstreamLoginHandler;
 use aquarelay\network\handler\upstream\UpstreamPreLoginHandler;
 use aquarelay\network\handler\upstream\UpstreamResourcePackHandler;
+use aquarelay\network\nethernet\client\BackendNetherClient;
 use aquarelay\network\raklib\client\BackendRakClient;
 use aquarelay\player\Player;
 use aquarelay\ProxyServer;
@@ -40,6 +42,7 @@ use pocketmine\network\mcpe\protocol\ClientboundCloseFormPacket;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\DisconnectPacket;
 use pocketmine\network\mcpe\protocol\ModalFormRequestPacket;
+use pocketmine\network\mcpe\protocol\PacketDecodeException;
 use pocketmine\network\mcpe\protocol\PacketPool;
 use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
@@ -57,6 +60,7 @@ class NetworkSession
 {
 	private const BATCH_COMPRESSION_NONE = "\xff";
 	private const BATCH_COMPRESSION_ZLIB = "\x00";
+	private const CLOSE_DELAY_TICKS = 20;
 	/** @var string[] */
 	private array $sendBuffer = [];
 	private ?bool $enableCompression = null;
@@ -76,7 +80,9 @@ class NetworkSession
 		private readonly PacketSender          $sender,
 		private readonly string                $ip,
 		private readonly int                   $port,
-		private readonly int                   $sessionId
+		private readonly int                   $sessionId,
+		private readonly TransportType         $transportType = TransportType::RAKNET,
+		private readonly ?string               $authenticatedPublicKey = null
 	) {
 		$this->manager->add($this);
 		$this->logger = new \PrefixedLogger($this->server->getLogger(), "NetworkSession: " . $this->getDisplayName());
@@ -108,21 +114,62 @@ class NetworkSession
 		return $this->sessionId;
 	}
 
+	public function getTransportType() : TransportType
+	{
+		return $this->transportType;
+	}
+
+	public function isNetherNet() : bool
+	{
+		return $this->transportType === TransportType::NETHERNET;
+	}
+
+	/**
+	 * Returns the key the client proved to own while connecting, base64 encoded. It is always null on RakNet.
+	 */
+	public function getAuthenticatedPublicKey() : ?string
+	{
+		return $this->authenticatedPublicKey;
+	}
+
+	/**
+	 * Expects the batch without the RakNet game packet ID.
+	 */
 	public function handleEncodedPacket(string $payload) : void
 	{
-		foreach (PacketBatchDecoder::decodeRaw($payload, $this->logger, $this->enableCompression !== null) as $buffer) {
-			$this->processSinglePacket($buffer);
+		if (!$this->connected || $this->handler === null) {
+			return;
+		}
+
+		try {
+			foreach (PacketBatchDecoder::decodeRaw($payload, $this->logger, $this->enableCompression !== null) as $buffer) {
+				$this->processSinglePacket($buffer);
+			}
+		} catch (PacketHandlingException | PacketDecodeException $e) {
+			$this->logger->error("Bad packet: " . $e->getMessage());
+			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'));
+			$this->closeLater("Bad packet");
 		}
 	}
 
-	public function connectBackendTo(string $ip, int $port) : void
+	/**
+	 * @param TransportType|null $transport null picks the one that fits the version of the player
+	 */
+	public function connectBackendTo(string $ip, int $port, ?TransportType $transport = null) : void
 	{
 		$player = $this->player;
 		if ($player === null) return;
 
-		$this->getLogger()->debug("Connecting to $ip:$port...");
+		$transport ??= TransportType::fromProtocol($this->getProtocolId());
 
-		$backend = new BackendRakClient(new InternetAddress($ip, $port, 4), $player);
+		$this->getLogger()->debug("Connecting to $ip:$port over $transport->value...");
+
+		$player->getDownstream()?->close();
+
+		$backend = match ($transport) {
+			TransportType::RAKNET => new BackendRakClient(new InternetAddress($ip, $port, 4), $player),
+			TransportType::NETHERNET => new BackendNetherClient($ip, $port, $this->server->getNetherNetClientManager(), $player)
+		};
 
 		$player->setDownstream($backend);
 		$player->sendCacheStatus();
@@ -194,6 +241,37 @@ class NetworkSession
 	public function disconnect(string $reason) : void
 	{
 		$this->sendDataPacket(DisconnectPacket::create(DisconnectReason::CLIENT_DISCONNECT, $reason, ''));
+	}
+
+	/**
+	 * Drops the connection right away. Packets which are still on their way may not arrive.
+	 */
+	public function close(string $reason) : void
+	{
+		if ($this->connected) {
+			$this->sender->close();
+			$this->onDisconnect($reason);
+		}
+	}
+
+	/**
+	 * Ignores everything the client sends from now on, and drops the connection once it had time to
+	 * receive the last packet.
+	 */
+	public function closeLater(string $reason) : void
+	{
+		$this->setHandler(null);
+		$this->server->getScheduler()->scheduleDelayed(fn() => $this->close($reason), self::CLOSE_DELAY_TICKS);
+	}
+
+	/**
+	 * @param int $status one of the PlayStatusPacket::LOGIN_FAILED_* constants
+	 */
+	public function rejectLogin(int $status, string $reason) : void
+	{
+		$this->logger->info("Login rejected: $reason");
+		$this->sendDataPacket(PlayStatusPacket::create($status));
+		$this->closeLater($reason);
 	}
 
 	public function onNetworkSettingsSuccess() : void
@@ -325,7 +403,8 @@ class NetworkSession
 			$packet->decode(new ByteBufferReader($buffer), $this->getProtocolId());
 
 			if ($this->handler !== null) {
-				if (!$packet->handle($this->handler) && $this->handler->shouldForwardUnhandled()) {
+				// the handler is gone if it rejected the player
+				if (!$packet->handle($this->handler) && $this->handler?->shouldForwardUnhandled() === true) {
 					if ($this->player !== null && $this->player->getDownstream() !== null) {
 						$this->player->sendToBackend($packet);
 					}

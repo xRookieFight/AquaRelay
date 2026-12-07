@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace aquarelay\server;
 
+use aquarelay\network\TransportType;
 use function fclose;
 use function fsockopen;
 
@@ -33,16 +34,18 @@ final readonly class BackendServer
 		private string $name,
 		private string $address,
 		private int    $port,
-		private int    $priority
+		private int    $priority,
+		private ?TransportType $transport = null
 	) {}
 
-	public static function create(string $name, string $address, int $port, int $priority) : BackendServer
+	public static function create(string $name, string $address, int $port, int $priority, ?TransportType $transport = null) : BackendServer
 	{
 		return new self(
 			$name,
 			$address,
 			$port,
-			$priority
+			$priority,
+			$transport
 		);
 	}
 
@@ -50,6 +53,8 @@ final readonly class BackendServer
 	public function getAddress() : string { return $this->address; }
 	public function getPort() : int { return $this->port; }
 	public function getPriority() : int { return $this->priority; }
+	/** Returns null if it depends on the version of the player. */
+	public function getTransport() : ?TransportType { return $this->transport; }
 
 	public function isOnline(int $timeout = 5) : bool
 	{
