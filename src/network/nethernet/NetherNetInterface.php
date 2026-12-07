@@ -35,6 +35,7 @@ use aquarelay\ProxyServer;
 use aquarelay\utils\MainLogger;
 use pmmp\thread\Thread as NativeThread;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
+use pocketmine\snooze\SleeperHandler;
 use function implode;
 use function str_replace;
 
@@ -68,9 +69,10 @@ class NetherNetInterface implements ServerListener
 	public function __construct(
 		private MainLogger $logger,
 		NetherNetServerFactory $factory,
-		private int $networkId
+		private int $networkId,
+		SleeperHandler $sleeper
 	) {
-		$this->thread = new NetherNetServerThread($logger, $factory);
+		$this->thread = new NetherNetServerThread($logger, $factory, $sleeper->addNotifier($this->processEvents(...)));
 
 		$this->eventReceiver = new NetherLibToUserThreadMessageReceiver(
 			new PthreadsChannelReader($this->thread->getReadBuffer())
@@ -104,13 +106,16 @@ class NetherNetInterface implements ServerListener
 		return $this->running;
 	}
 
+	private function processEvents() : void
+	{
+		while ($this->running && $this->eventReceiver->handle($this));
+	}
+
 	public function tick() : void
 	{
 		if (!$this->running) {
 			return;
 		}
-
-		while ($this->eventReceiver->handle($this));
 
 		if ($this->thread->isFinished()) {
 			$this->running = false;

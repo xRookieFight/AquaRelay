@@ -71,6 +71,7 @@ use function file_get_contents;
 use function file_put_contents;
 use function fwrite;
 use function is_dir;
+use function max;
 use function microtime;
 use function mkdir;
 use function random_int;
@@ -92,6 +93,8 @@ class ProxyServer
 	public const NAME = 'AquaRelay';
 	public const VERSION = '1.0.2'; // Semver
 	public const IS_DEVELOPMENT = false;
+	private const TICK_INTERVAL = 0.05;
+	private const MAX_TICK_DELAY = 1.0; // ticks we are even further behind with are skipped
 	public RakLibInterface $interface;
 	private ?NetherNetInterface $netherNetInterface = null;
 	private NetherNetClientManager $netherNetClientManager;
@@ -130,8 +133,10 @@ class ProxyServer
 
 		$this->consoleQueue = new ThreadSafeArray();
 
-		$consoleThread = new ConsoleReaderThread($this->consoleQueue);
-		$consoleThread->start(Thread::INHERIT_ALL);
+		$this->sleeper = new SleeperHandler();
+
+		$consoleThread = new ConsoleReaderThread($this->consoleQueue, $this->sleeper->addNotifier($this->handleConsoleInput(...)));
+		$consoleThread->start(Thread::INHERIT_NONE);
 
 		self::$instance = $this;
 		$this->startProcessTime = microtime(true);
@@ -208,10 +213,9 @@ class ProxyServer
 		PacketPool::getInstance()->registerPacket($startGame);
 
 		$this->logger->info('Initializing RakLib Interface...');
-		$this->interface = new RakLibInterface($this->dataPath, $this->logger, $this->getAddress(), $this->getPort(), $this->getConfig()->getNetworkSettings()->getMaxMtu());
+		$this->interface = new RakLibInterface($this->dataPath, $this->logger, $this->getAddress(), $this->getPort(), $this->getConfig()->getNetworkSettings()->getMaxMtu(), $this->sleeper);
 		$this->interface->setName($this);
 
-		$this->sleeper = new SleeperHandler();
 		$this->authKeyStore = new AuthKeyStore($this->logger, $this->sleeper);
 		$this->authKeyStore->fetch();
 
@@ -503,22 +507,19 @@ class ProxyServer
 		@Utils::kill(Utils::pid());
 	}
 
+	/**
+	 * Packets and console input are handled as soon as they arrive, the threads wake us up for them. Only timed things
+	 * wait for the next tick.
+	 */
 	public function start() : void
 	{
 		$nextTick = microtime(true);
 
 		try {
-			while (true) {
-				$now = microtime(true);
+			for (;;) {
+				$this->tick();
 
-				$this->interface->tick();
-				$this->netherNetInterface?->tick();
-
-				if ($now >= $nextTick) {
-					$this->tick();
-					$nextTick += 0.05; // Tick interval
-				}
-
+				$nextTick = max($nextTick + self::TICK_INTERVAL, microtime(true) - self::MAX_TICK_DELAY);
 				$this->sleeper->sleepUntil($nextTick);
 			}
 		} catch (\Throwable $e) {
@@ -549,8 +550,9 @@ class ProxyServer
 
 	private function tick() : void
 	{
+		$this->interface->tick();
+		$this->netherNetInterface?->tick();
 		$this->getScheduler()->processAll();
-		$this->handleConsoleInput();
 		$this->netherNetClientManager->tick();
 		NetworkSessionManager::getInstance()->tick($this->getConfig()->getNetworkSettings()->getLoginTimeout());
 
@@ -592,7 +594,7 @@ class ProxyServer
 
 		$this->logger->info("NetherNet signalling uses TCP {$this->getAddress()}:{$factory->getSignallingPort()}");
 
-		return new NetherNetInterface($this->logger, $factory, $networkId);
+		return new NetherNetInterface($this->logger, $factory, $networkId, $this->sleeper);
 	}
 
 	private function hasTooManyConnections(string $ip) : bool

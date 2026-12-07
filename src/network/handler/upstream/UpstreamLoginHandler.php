@@ -193,8 +193,9 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		$server = $this->session->getServer();
 
 		foreach ($server->getPlayerManager()->findByIdentity($identity->username, $identity->uuid) as $other) {
-			// anybody can claim any name without Xbox Live, so that must not be enough to kick somebody
-			if (!$identity->authenticated) {
+			// anybody can claim any name without Xbox Live, so that must not be enough to kick somebody. The same
+			// address is most likely a player who lost the connection and is back before the old one timed out
+			if (!$identity->authenticated && $other->getNetworkSession()->getAddress() !== $this->session->getAddress()) {
 				$this->session->disconnect(TranslationFactory::translate('session.login.already_online'), 'Already online');
 
 				return false;

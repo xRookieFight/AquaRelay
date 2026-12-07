@@ -26,13 +26,21 @@ namespace aquarelay\network\nethernet\ipc;
 
 use altay\netherlib\ipc\InterThreadChannelWriter;
 use pmmp\thread\ThreadSafeArray;
+use pocketmine\snooze\SleeperNotifier;
 
 final class PthreadsChannelWriter implements InterThreadChannelWriter
 {
-	public function __construct(private ThreadSafeArray $buffer) {}
+	/**
+	 * @param SleeperNotifier|null $notifier wakes up the thread that reads the channel
+	 */
+	public function __construct(
+		private ThreadSafeArray $buffer,
+		private ?SleeperNotifier $notifier = null
+	) {}
 
 	public function write(string $str) : void
 	{
 		$this->buffer[] = $str;
+		$this->notifier?->wakeupSleeper();
 	}
 }

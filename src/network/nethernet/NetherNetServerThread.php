@@ -32,6 +32,7 @@ use aquarelay\network\nethernet\ipc\PthreadsChannelWriter;
 use aquarelay\utils\MainLogger;
 use pmmp\thread\Thread;
 use pmmp\thread\ThreadSafeArray;
+use pocketmine\snooze\SleeperHandlerEntry;
 use function dirname;
 use function gc_collect_cycles;
 use function gc_disable;
@@ -51,7 +52,8 @@ class NetherNetServerThread extends Thread
 
 	public function __construct(
 		private MainLogger $logger,
-		NetherNetServerFactory $factory
+		NetherNetServerFactory $factory,
+		private SleeperHandlerEntry $sleeperEntry
 	) {
 		$this->factory = serialize($factory);
 		$this->mainToThread = new ThreadSafeArray();
@@ -89,7 +91,7 @@ class NetherNetServerThread extends Thread
 			/** @var NetherNetServerFactory $factory */
 			$factory = unserialize($this->factory);
 			$server = $factory->make($this->logger);
-			$server->start(new NetherLibToUserThreadMessageSender(new PthreadsChannelWriter($this->threadToMain)));
+			$server->start(new NetherLibToUserThreadMessageSender(new PthreadsChannelWriter($this->threadToMain, $this->sleeperEntry->createNotifier())));
 
 			$this->process($server);
 		} catch (\Throwable $e) {

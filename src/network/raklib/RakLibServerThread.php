@@ -29,6 +29,7 @@ use aquarelay\network\raklib\ipc\PthreadsChannelWriter;
 use aquarelay\utils\MainLogger;
 use pmmp\thread\Thread;
 use pmmp\thread\ThreadSafeArray;
+use pocketmine\snooze\SleeperHandlerEntry;
 use raklib\generic\SocketException;
 use raklib\server\ipc\RakLibToUserThreadMessageSender;
 use raklib\server\ipc\UserToRakLibThreadMessageReceiver;
@@ -39,11 +40,10 @@ use raklib\utils\ExceptionTraceCleaner;
 use raklib\utils\InternetAddress;
 use function dirname;
 use function gc_disable;
-use function usleep;
 
 class RakLibServerThread extends Thread
 {
-	private bool $running = false;
+	private bool $running = true;
 	private ThreadSafeArray $mainToThread;
 	private ThreadSafeArray $threadToMain;
 
@@ -54,7 +54,8 @@ class RakLibServerThread extends Thread
 		private int $port,
 		private int $maxMtu,
 		private int $protocolVersion,
-		private int $rakServerId
+		private int $rakServerId,
+		private SleeperHandlerEntry $sleeperEntry
 	) {
 		$this->mainToThread = new ThreadSafeArray();
 		$this->threadToMain = new ThreadSafeArray();
@@ -75,10 +76,17 @@ class RakLibServerThread extends Thread
 		$this->running = false;
 	}
 
+	/**
+	 * @phpstan-impure the main thread changes it
+	 */
+	private function isRunningServer() : bool
+	{
+		return $this->running;
+	}
+
 	public function run() : void
 	{
 		gc_disable();
-		$this->running = true;
 
 		require dirname(__DIR__, 3) . '/vendor/autoload.php';
 
@@ -98,14 +106,13 @@ class RakLibServerThread extends Thread
 			$this->maxMtu,
 			new SimpleProtocolAcceptor($this->protocolVersion),
 			new UserToRakLibThreadMessageReceiver(new PthreadsChannelReader($this->mainToThread)),
-			new RakLibToUserThreadMessageSender(new PthreadsChannelWriter($this->threadToMain)),
+			new RakLibToUserThreadMessageSender(new PthreadsChannelWriter($this->threadToMain, $this->sleeperEntry->createNotifier())),
 			new ExceptionTraceCleaner($this->mainPath),
 			recvMaxSplitParts: 512
 		);
 
-		while ($this->running) {
-			$server->tickProcessor();
-			usleep(5000);
+		while ($this->isRunningServer()) {
+			$server->tickProcessor(); // sleeps on its own
 		}
 
 		$server->waitShutdown();

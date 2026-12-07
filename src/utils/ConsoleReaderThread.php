@@ -26,6 +26,8 @@ namespace aquarelay\utils;
 
 use pmmp\thread\Thread;
 use pmmp\thread\ThreadSafeArray;
+use pocketmine\snooze\SleeperHandlerEntry;
+use function dirname;
 use function fgets;
 use function fopen;
 use function trim;
@@ -33,20 +35,26 @@ use function trim;
 class ConsoleReaderThread extends Thread
 {
 	public function __construct(
-		private ThreadSafeArray $buffer
+		private ThreadSafeArray $buffer,
+		private SleeperHandlerEntry $sleeperEntry
 	) {}
 
 	public function run() : void
 	{
-		$stdin = fopen("php://stdin", "r");
+		require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
-		while (true) {
-			$line = fgets($stdin);
-			if ($line !== false) {
-				$trimmed = trim($line);
-				if ($trimmed !== "") {
-					$this->buffer[] = $trimmed;
-				}
+		$stdin = fopen("php://stdin", "r");
+		if ($stdin === false) {
+			return;
+		}
+		$notifier = $this->sleeperEntry->createNotifier();
+
+		// there is nothing left to read once the input is closed, which is normal without a terminal
+		while (($line = fgets($stdin)) !== false) {
+			$trimmed = trim($line);
+			if ($trimmed !== "") {
+				$this->buffer[] = $trimmed;
+				$notifier->wakeupSleeper();
 			}
 		}
 	}

@@ -33,6 +33,7 @@ use aquarelay\ProxyServer;
 use aquarelay\utils\MainLogger;
 use aquarelay\utils\Utils;
 use pmmp\thread\Thread as NativeThread;
+use pocketmine\snooze\SleeperHandler;
 use raklib\generic\DisconnectReason;
 use raklib\protocol\EncapsulatedPacket;
 use raklib\protocol\PacketReliability;
@@ -73,10 +74,10 @@ class RakLibInterface implements ServerEventListener
 	private $onPing;
 	private int $rakServerId;
 
-	public function __construct(string $mainPath, MainLogger $logger, string $address, int $port, int $maxMtu)
+	public function __construct(string $mainPath, MainLogger $logger, string $address, int $port, int $maxMtu, SleeperHandler $sleeper)
 	{
 		$this->rakServerId = random_int(0, 1000000);
-		$this->thread = new RakLibServerThread($mainPath, $logger, $address, $port, $maxMtu, self::RAKNET_PROTOCOL_VERSION, $this->rakServerId);
+		$this->thread = new RakLibServerThread($mainPath, $logger, $address, $port, $maxMtu, self::RAKNET_PROTOCOL_VERSION, $this->rakServerId, $sleeper->addNotifier($this->processEvents(...)));
 
 		$this->eventReceiver = new RakLibToUserThreadMessageReceiver(
 			new PthreadsChannelReader($this->thread->getReadBuffer())
@@ -104,10 +105,13 @@ class RakLibInterface implements ServerEventListener
 		$this->thread->start(NativeThread::INHERIT_NONE);
 	}
 
-	public function tick() : void
+	private function processEvents() : void
 	{
 		while ($this->eventReceiver->handle($this));
+	}
 
+	public function tick() : void
+	{
 		if (++$this->tickCounter >= 20) {
 			$this->tickCounter = 0;
 			$server = ProxyServer::getInstance();
