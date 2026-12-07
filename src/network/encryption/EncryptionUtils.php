@@ -152,6 +152,14 @@ final class EncryptionUtils
 		return $key;
 	}
 
+	/**
+	 * Returns the token that tells a client how to derive the shared key.
+	 */
+	public static function createHandshakeJwt(string $salt) : string
+	{
+		return self::signJwt(["alg" => "ES384", "x5u" => self::getPublicKeyDerBase64()], ["salt" => base64_encode($salt)]);
+	}
+
 	public static function createSelfSignedLoginPacket(LoginData $loginData, int $protocol, string $clientIp) : LoginPacket
 	{
 		$publicKey = self::getPublicKeyDerBase64();

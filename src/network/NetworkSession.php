@@ -28,7 +28,11 @@ use aquarelay\event\default\player\PlayerQuitEvent;
 use aquarelay\form\Form;
 use aquarelay\lang\TranslationFactory;
 use aquarelay\network\compression\ZlibCompressor;
+use aquarelay\network\encryption\EncryptionContext;
+use aquarelay\network\encryption\EncryptionException;
+use aquarelay\network\encryption\EncryptionUtils;
 use aquarelay\network\handler\upstream\AbstractUpstreamPacketHandler;
+use aquarelay\network\handler\upstream\UpstreamHandshakeHandler;
 use aquarelay\network\handler\upstream\UpstreamLoginHandler;
 use aquarelay\network\handler\upstream\UpstreamPreLoginHandler;
 use aquarelay\network\handler\upstream\UpstreamResourcePackHandler;
@@ -49,6 +53,7 @@ use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\serializer\PacketBatch;
 use pocketmine\network\mcpe\protocol\ServerboundPacket;
+use pocketmine\network\mcpe\protocol\ServerToClientHandshakePacket;
 use pocketmine\network\mcpe\protocol\SetTitlePacket;
 use pocketmine\network\mcpe\protocol\TextPacket;
 use pocketmine\network\mcpe\protocol\ToastRequestPacket;
@@ -56,6 +61,7 @@ use raklib\generic\DisconnectReason;
 use raklib\utils\InternetAddress;
 use function count;
 use function json_encode;
+use function random_bytes;
 use const JSON_THROW_ON_ERROR;
 
 class NetworkSession
@@ -66,6 +72,7 @@ class NetworkSession
 	/** @var string[] */
 	private array $sendBuffer = [];
 	private ?bool $enableCompression = null;
+	private ?EncryptionContext $encryptionContext = null;
 	private ?int $protocolId = null;
 	private string $username = "";
 	private int $ping = -1;
@@ -145,6 +152,9 @@ class NetworkSession
 		}
 
 		$this->guard(function () use ($payload) : void {
+			if ($this->encryptionContext !== null) {
+				$payload = $this->encryptionContext->decrypt($payload);
+			}
 			foreach (PacketBatchDecoder::decodeRaw($payload, $this->enableCompression !== null) as $buffer) {
 				$this->processSinglePacket($buffer);
 			}
@@ -158,9 +168,13 @@ class NetworkSession
 	 */
 	public function guard(\Closure $action) : void
 	{
+		if ($this->closing || !$this->connected) {
+			return;
+		}
+
 		try {
 			$action();
-		} catch (PacketHandlingException | PacketDecodeException $e) {
+		} catch (PacketHandlingException | PacketDecodeException | EncryptionException $e) {
 			$this->logger->error("Bad packet: " . $e->getMessage());
 			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'), "Bad packet");
 		} catch (\Throwable $e) {
@@ -242,7 +256,7 @@ class NetworkSession
 
 	public function sendEncoded(string $payload) : void
 	{
-		$this->sender->sendRawPacket($payload);
+		$this->sender->sendRawPacket($this->encryptionContext !== null ? $this->encryptionContext->encrypt($payload) : $payload);
 	}
 
 	public function enableCompression() : void
@@ -309,6 +323,22 @@ class NetworkSession
 	public function onNetworkSettingsSuccess() : void
 	{
 		$this->setHandler(new UpstreamLoginHandler($this, $this->server->getLogger()));
+	}
+
+	/**
+	 * Everything after the handshake packet is encrypted, in both directions.
+	 *
+	 * @param string $clientKey base64 encoded key the client signed its login with
+	 * @throws EncryptionException
+	 */
+	public function startEncryption(string $clientKey) : void
+	{
+		$salt = random_bytes(16);
+		$key = EncryptionUtils::deriveSharedKey($salt, $clientKey);
+
+		$this->sendDataPacket(ServerToClientHandshakePacket::create(EncryptionUtils::createHandshakeJwt($salt)));
+		$this->encryptionContext = EncryptionContext::fakeGCM($key);
+		$this->setHandler(new UpstreamHandshakeHandler($this, $this->server->getLogger()));
 	}
 
 	public function onClientLoginSuccess() : void

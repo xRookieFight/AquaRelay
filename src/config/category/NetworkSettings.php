@@ -32,7 +32,8 @@ final class NetworkSettings
 		private int $batchThreshold,
 		private int $compressionLevel,
 		private int $maxMtu,
-		private NetherNetSettings $netherNetSettings = new NetherNetSettings()
+		private NetherNetSettings $netherNetSettings = new NetherNetSettings(),
+		private bool $encryption = true
 	) {}
 
 	public function getBindAddress() : string
@@ -88,5 +89,18 @@ final class NetworkSettings
 	public function getNetherNetSettings() : NetherNetSettings
 	{
 		return $this->netherNetSettings;
+	}
+
+	/**
+	 * Returns whether the traffic of RakNet players is encrypted. NetherNet always encrypts on its own.
+	 */
+	public function isEncryptionEnabled() : bool
+	{
+		return $this->encryption;
+	}
+
+	public function setEncryptionEnabled(bool $encryption) : void
+	{
+		$this->encryption = $encryption;
 	}
 }

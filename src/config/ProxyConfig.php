@@ -88,7 +88,8 @@ readonly class ProxyConfig
 				(int) $networkSettings['batch-threshold'],
 				(int) $networkSettings['compression-level'],
 				(int) $networkSettings['max-mtu'],
-				NetherNetSettings::fromArray((array) ($networkSettings['nethernet'] ?? []))
+				NetherNetSettings::fromArray((array) ($networkSettings['nethernet'] ?? [])),
+				(bool) ($networkSettings['encryption'] ?? true)
 			),
 			new ResourcePackSettings(
 				(bool) $resourcePackSettings['enabled'],

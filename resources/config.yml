@@ -51,6 +51,7 @@ network-settings:
   batch-threshold: 256 # Packet batch size threshold for enabling compression (-1 to disable)
   compression-level: 6 # Compression level used for network packets (higher = more compression)
   max-mtu: 1492 # Maximum MTU size for RakNet packets
+  encryption: true # Encrypts the traffic of RakNet players and makes sure nobody joins with a stolen login. NetherNet is always encrypted
 
   # NetherNet is the transport of clients on 1.26.50 and newer, older ones use RakNet
   # It needs the datachannel PHP extension

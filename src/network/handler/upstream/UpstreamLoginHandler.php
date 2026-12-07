@@ -118,10 +118,6 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		$keyStore = $this->session->getServer()->getAuthKeyStore();
 
 		$keyStore->requestKey($verifier->getKeyId($token), function (?AuthKey $key) use ($packet, $token, $verifier, $keyStore) : void {
-			// the player may be gone by the time the keys are here
-			if (!$this->session->isConnected()) {
-				return;
-			}
 			$this->session->guard(fn() => $this->verify(function () use ($packet, $token, $verifier, $keyStore, $key) : void {
 				if ($key === null && $keyStore->hasKeys()) {
 					throw new LoginVerificationException('Unknown token key');
@@ -181,7 +177,12 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		$player = $this->session->getServer()->getPlayerManager()->createPlayer($this->session, $loginData, $packet);
 		$this->session->setPlayer($player);
 
-		$this->session->onClientLoginSuccess();
+		// NetherNet has an encrypted connection already
+		if (!$this->session->isNetherNet() && $this->session->getServer()->getConfig()->getNetworkSettings()->isEncryptionEnabled()) {
+			$this->session->startEncryption($identity->publicKey);
+		} else {
+			$this->session->onClientLoginSuccess();
+		}
 	}
 
 	/**
