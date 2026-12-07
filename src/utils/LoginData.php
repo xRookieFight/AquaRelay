@@ -35,6 +35,8 @@ class LoginData
 		public readonly array $chainData,   // JWT Chain
 		public readonly string $clientData, // JWT Client
 		public readonly int $protocolVersion,
-		public int $clientSubId = 0
+		public int $clientSubId = 0,
+		public readonly string $publicKey = '',
+		public readonly bool $authenticated = false // whether the name and XUID come from Xbox Live
 	) {}
 }

@@ -93,7 +93,7 @@ class NetworkSession
 
 	public function getDisplayName() : string
 	{
-		return $this->username ?? "$this->ip:$this->port";
+		return $this->username !== '' ? $this->username : "$this->ip:$this->port";
 	}
 
 	public function getServer() : ProxyServer
@@ -143,16 +143,27 @@ class NetworkSession
 			return;
 		}
 
-		try {
+		$this->guard(function () use ($payload) : void {
 			foreach (PacketBatchDecoder::decodeRaw($payload, $this->enableCompression !== null) as $buffer) {
 				$this->processSinglePacket($buffer);
 			}
+		});
+	}
+
+	/**
+	 * Runs something on behalf of the player, and drops only them if it fails.
+	 *
+	 * @param \Closure() : void $action
+	 */
+	public function guard(\Closure $action) : void
+	{
+		try {
+			$action();
 		} catch (PacketHandlingException | PacketDecodeException $e) {
 			$this->logger->error("Bad packet: " . $e->getMessage());
 			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'));
 			$this->closeLater("Bad packet");
 		} catch (\Throwable $e) {
-			// one player must never be able to take the others down
 			$this->logger->logException($e);
 			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'));
 			$this->closeLater("Internal error");

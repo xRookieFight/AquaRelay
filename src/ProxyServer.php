@@ -31,6 +31,7 @@ use aquarelay\event\default\server\ServerStartEvent;
 use aquarelay\event\default\server\ServerStopEvent;
 use aquarelay\lang\Language;
 use aquarelay\lang\TranslationFactory;
+use aquarelay\network\auth\AuthKeyStore;
 use aquarelay\network\compression\ZlibCompressor;
 use aquarelay\network\nethernet\client\NetherNetClientManager;
 use aquarelay\network\nethernet\NetherNetInterface;
@@ -112,6 +113,8 @@ class ProxyServer
 	private float $startProcessTime;
 
 	private SleeperHandler $sleeper;
+
+	private AuthKeyStore $authKeyStore;
 
 	public function __construct(
 		private string $dataPath,
@@ -202,6 +205,9 @@ class ProxyServer
 		$this->interface->setName($this);
 
 		$this->sleeper = new SleeperHandler();
+		$this->authKeyStore = new AuthKeyStore($this->logger, $this->sleeper);
+		$this->authKeyStore->fetch();
+
 		$this->interface->setHandlers(
 			$this->handleConnect(...),
 			$this->handlePacket(...),
@@ -399,7 +405,15 @@ class ProxyServer
 		return $this->sleeper;
 	}
 
-	public function getRakLibInterface() : RakLibInterface
+	/**
+	 * Returns the keys the logins of players are checked with.
+	 */
+	public function getAuthKeyStore() : AuthKeyStore
+	{
+		return $this->authKeyStore;
+	}
+
+	public function getRakLibInterface(): RakLibInterface
 	{
 		return $this->interface;
 	}

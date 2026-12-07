@@ -25,6 +25,10 @@ declare(strict_types=1);
 namespace aquarelay\network\handler\upstream;
 
 use aquarelay\lang\TranslationFactory;
+use aquarelay\network\auth\AuthKey;
+use aquarelay\network\auth\LoginVerificationException;
+use aquarelay\network\auth\LoginVerifier;
+use aquarelay\network\auth\VerifiedIdentity;
 use aquarelay\network\PacketHandlingException;
 use aquarelay\ProxyServer;
 use aquarelay\utils\Colors;
@@ -36,29 +40,27 @@ use pocketmine\network\mcpe\protocol\LoginPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\types\login\AuthenticationInfo;
 use pocketmine\network\mcpe\protocol\types\login\AuthenticationType;
-use pocketmine\network\mcpe\protocol\types\login\legacy\LegacyAuthChain;
-use pocketmine\network\mcpe\protocol\types\login\legacy\LegacyAuthIdentityData;
-use pocketmine\network\mcpe\protocol\types\login\openid\SelfSignedJwtBody;
-use pocketmine\network\mcpe\protocol\types\login\openid\XboxAuthJwtBody;
-use Ramsey\Uuid\Uuid;
-use Ramsey\Uuid\UuidInterface;
-use function chr;
 use function count;
 use function gettype;
 use function is_array;
 use function is_object;
 use function is_string;
 use function json_decode;
-use function md5;
-use function ord;
 use function var_export;
 use function version_compare;
 use const JSON_THROW_ON_ERROR;
 
 class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 {
+	private bool $loginReceived = false;
+
 	public function handleLogin(LoginPacket $packet) : bool
 	{
+		if ($this->loginReceived) {
+			throw new PacketHandlingException('The client already sent a login');
+		}
+		$this->loginReceived = true;
+
 		// 1.26.40 clients announce the 1.26.44 protocol but don't speak it, only the game version tells them apart
 		if ($this->session->getProtocolId() === ProtocolInfo::PROTOCOL_1_26_44
 			&& version_compare($this->getClientDataString($packet, 'GameVersion'), '1.26.44', '<')
@@ -66,184 +68,118 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 			$this->session->setProtocolId(ProtocolInfo::PROTOCOL_1_26_40);
 		}
 
-		if ($this->session->getProtocolId() >= ProtocolInfo::PROTOCOL_1_21_93) {
-			$authInfo = $this->parseAuthInfo($packet->authInfoJson);
-		} elseif ($this->session->getProtocolId() >= ProtocolInfo::PROTOCOL_1_21_90) {
-			$authInfo = $this->parseAuthInfo($packet->authInfoJson);
-			$authInfo->AuthenticationType = AuthenticationType::SELF_SIGNED->value;
-		} else {
-			$authInfo = new AuthenticationInfo();
-			$authInfo->AuthenticationType = AuthenticationType::SELF_SIGNED->value;
-			$authInfo->Certificate = $packet->authInfoJson;
-			$authInfo->Token = '';
-		}
-
-		if ($authInfo->AuthenticationType === AuthenticationType::FULL->value) {
-			try {
-				[, $clientDataClaims] = JWTUtils::parse($authInfo->Token);
-				$clientData = $this->mapXboxTokenBody($clientDataClaims);
-				$this->checkPublicKey($clientData->cpk);
-
-				$loginData = new LoginData(
-					username: $clientData->xname,
-					uuid: self::calculateUuidFromXuid($clientData->xid),
-					xuid: $clientData->xid,
-					chainData: json_decode($packet->authInfoJson, true),
-					clientData: $packet->clientDataJwt,
-					protocolVersion: $packet->protocol
-				);
-
-				$this->session->getLogger()->info("Player: " . Colors::AQUA . $clientData->xname);
-				$this->session->setUsername($clientData->xname);
-				$this->session->getLogger()->setPrefix("NetworkSession: " . $this->session->getDisplayName());
-
-				$player = ProxyServer::getInstance()->getPlayerManager()->createPlayer($this->session, $loginData, $packet);
-				$this->session->setPlayer($player);
-
-			} catch (\Exception $e) {
-				$this->session->disconnect(TranslationFactory::translate('session.login.decode_error', [$e->getMessage()]));
-				$this->session->closeLater('Login failed: ' . $e->getMessage());
-
-				return false;
-			}
-		} elseif ($authInfo->AuthenticationType === AuthenticationType::SELF_SIGNED->value) {
-			if (ProxyServer::getInstance()->getConfig()->getGameSettings()->getXboxAuth()) {
-				$this->session->disconnect(TranslationFactory::translate('session.login.failed'));
-				$this->session->closeLater('Not signed in to Xbox Live');
-				return false;
-			}
-
-			if (($authInfo->Certificate ?? '') === '') {
-				$this->handleSelfSignedToken($packet, $authInfo->Token);
-				$this->session->onClientLoginSuccess();
-
-				return true;
-			}
-
-			try {
-				$chainData = json_decode($authInfo->Certificate, flags: JSON_THROW_ON_ERROR);
-			} catch (\JsonException $e) {
-				throw PacketHandlingException::wrap($e, 'Error parsing self-signed certificate chain');
-			}
-			if (!is_object($chainData)) {
-				throw new PacketHandlingException('Unexpected type for self-signed certificate chain: ' . gettype($chainData) . ', expected object');
-			}
-
-			try {
-				$chain = $this->defaultJsonMapper('Self-signed auth chain JSON')->map($chainData, new LegacyAuthChain());
-			} catch (\JsonMapper_Exception $e) {
-				throw PacketHandlingException::wrap($e, 'Error mapping self-signed certificate chain');
-			}
-			if ($this->session->getProtocolId() >= ProtocolInfo::PROTOCOL_1_21_93) {
-				if (count($chain->chain) > 1 || !isset($chain->chain[0])) {
-					throw new PacketHandlingException('Expected exactly one certificate in self-signed certificate chain, got ' . count($chain->chain));
-				}
-
-				try {
-					[, $claimsArray] = JWTUtils::parse($chain->chain[0]);
-				} catch (JWTException $e) {
-					throw PacketHandlingException::wrap($e, 'Error parsing self-signed certificate');
-				}
-				if (!isset($claimsArray['extraData']) || !is_array($claimsArray['extraData'])) {
-					throw new PacketHandlingException('Expected "extraData" to be present in self-signed certificate');
-				}
-			} else {
-				$claimsArray = null;
-
-				foreach ($chain->chain as $jwt) {
-					try {
-						[, $claims] = JWTUtils::parse($jwt);
-					} catch (JWTException $e) {
-						throw PacketHandlingException::wrap($e, 'Error parsing legacy certificate');
-					}
-					if (isset($claims['extraData'])) {
-						if ($claimsArray !== null) {
-							throw new PacketHandlingException('Multiple certificates in self-signed certificate chain contain "extraData" field');
-						}
-
-						if (!is_array($claims['extraData'])) {
-							throw new PacketHandlingException("'extraData' key should be an array");
-						}
-
-						$claimsArray = $claims;
-					}
-				}
-
-				if ($claimsArray === null) {
-					throw new PacketHandlingException("'extraData' not found in legacy chain data");
-				}
-			}
-
-			$this->checkPublicKey($claimsArray['identityPublicKey'] ?? null);
-
-			try {
-				$claims = $this->defaultJsonMapper("Self-signed auth JWT 'extraData'")->map($claimsArray['extraData'], new LegacyAuthIdentityData());
-			} catch (\JsonMapper_Exception $e) {
-				throw PacketHandlingException::wrap($e, 'Error mapping self-signed certificate extraData');
-			}
-
-			if (!Uuid::isValid($claims->identity)) {
-				throw new PacketHandlingException('Invalid UUID string in self-signed certificate: ' . $claims->identity);
-			}
-			$legacyUuid = Uuid::fromString($claims->identity);
-			$username = $claims->displayName;
-			$xuid = $this->session->getProtocolId() >= ProtocolInfo::PROTOCOL_1_21_93 ? '' : $claims->XUID;
-
-			$loginData = new LoginData(
-				username: $username,
-				uuid: $legacyUuid,
-				xuid: $xuid,
-				chainData: json_decode($authInfo->Certificate, true),
-				clientData: $packet->clientDataJwt,
-				protocolVersion: $packet->protocol
-			);
-
-			$this->session->getLogger()->info("Player: " . Colors::AQUA . $username);
-			$this->session->setUsername($username);
-			$this->session->getLogger()->setPrefix("NetworkSession: " . $this->session->getDisplayName());
-			$player = ProxyServer::getInstance()->getPlayerManager()->createPlayer($this->session, $loginData, $packet);
-			$this->session->setPlayer($player);
-		}
-
-		$this->session->onClientLoginSuccess();
+		$this->verify(fn() => $this->startVerification($packet));
 
 		return true;
 	}
 
 	/**
-	 * Newer clients put a self signed token where the certificate chain used to be.
+	 * Tells the player if their login can't be trusted.
 	 *
-	 * @throws PacketHandlingException
+	 * @param Closure() : void $verification
 	 */
-	private function handleSelfSignedToken(LoginPacket $packet, string $token) : void
+	private function verify(Closure $verification) : void
 	{
 		try {
-			[, $claimsArray] = JWTUtils::parse($token);
-			$claims = $this->defaultJsonMapper('Self-signed token JSON')->map($claimsArray, new SelfSignedJwtBody());
-		} catch (JWTException | \JsonMapper_Exception $e) {
-			throw PacketHandlingException::wrap($e, 'Error parsing self-signed token');
+			$verification();
+		} catch (LoginVerificationException $e) {
+			$this->session->disconnect(TranslationFactory::translate('session.login.decode_error', [$e->getMessage()]));
+			$this->session->closeLater('Login failed: ' . $e->getMessage());
 		}
-		$this->checkPublicKey($claims->cpk);
+	}
 
-		if (!Uuid::isValid($claims->leguuid)) {
-			throw new PacketHandlingException('Invalid UUID string in self-signed token: ' . $claims->leguuid);
+	private function startVerification(LoginPacket $packet) : void
+	{
+		$protocol = $this->session->getProtocolId();
+		if ($protocol < ProtocolInfo::PROTOCOL_1_21_90) {
+			$this->verifyChain($packet, $packet->authInfoJson);
+
+			return;
 		}
-		$username = $claims->xname !== '' ? $claims->xname : $this->getClientDataString($packet, 'ThirdPartyName');
+
+		$authInfo = $this->parseAuthInfo($packet->authInfoJson);
+		// 1.21.90 already has the new format, but the token in it is of no use yet
+		$type = $protocol >= ProtocolInfo::PROTOCOL_1_21_93 ? AuthenticationType::tryFrom($authInfo->AuthenticationType) : AuthenticationType::SELF_SIGNED;
+
+		if ($type === AuthenticationType::FULL) {
+			$this->verifyIssuedToken($packet, $authInfo->Token);
+		} elseif ($type !== AuthenticationType::SELF_SIGNED) {
+			throw new LoginVerificationException("Unsupported authentication type $authInfo->AuthenticationType");
+		} elseif (($authInfo->Certificate ?? '') !== '') {
+			$this->verifyChain($packet, $authInfo->Certificate);
+		} else {
+			$this->onVerified($packet, (new LoginVerifier())->verifySelfSignedToken($authInfo->Token, $packet->clientDataJwt), $packet->authInfoJson);
+		}
+	}
+
+	private function verifyIssuedToken(LoginPacket $packet, string $token) : void
+	{
+		$verifier = new LoginVerifier();
+		$keyStore = $this->session->getServer()->getAuthKeyStore();
+
+		$keyStore->requestKey($verifier->getKeyId($token), function (?AuthKey $key) use ($packet, $token, $verifier, $keyStore) : void {
+			// the player may be gone by the time the keys are here
+			if (!$this->session->isConnected()) {
+				return;
+			}
+			$this->session->guard(fn() => $this->verify(function () use ($packet, $token, $verifier, $keyStore, $key) : void {
+				if ($key === null && $keyStore->hasKeys()) {
+					throw new LoginVerificationException('Unknown token key');
+				}
+				$this->onVerified($packet, $verifier->verifyIssuedToken($token, $key, $packet->clientDataJwt), $packet->authInfoJson);
+			}));
+		});
+	}
+
+	private function verifyChain(LoginPacket $packet, string $chainJson) : void
+	{
+		try {
+			$data = json_decode($chainJson, true, flags: JSON_THROW_ON_ERROR);
+		} catch (\JsonException $e) {
+			throw PacketHandlingException::wrap($e, 'Error parsing certificate chain');
+		}
+		$chain = is_array($data) ? $data['chain'] ?? null : null;
+		if (!is_array($chain)) {
+			throw new PacketHandlingException('Expected "chain" to be a list in the certificate chain');
+		}
+		// these versions sign in with a token, a chain is only left for players who are not signed in
+		if ($this->session->getProtocolId() >= ProtocolInfo::PROTOCOL_1_21_93 && count($chain) !== 1) {
+			throw new PacketHandlingException('Expected exactly one certificate in self-signed certificate chain, got ' . count($chain));
+		}
+
+		$this->onVerified($packet, (new LoginVerifier())->verifyChain($chain, $packet->clientDataJwt), $chainJson);
+	}
+
+	private function onVerified(LoginPacket $packet, VerifiedIdentity $identity, string $chainJson) : void
+	{
+		$this->checkPublicKey($identity->publicKey);
+
+		if (!$identity->authenticated && $this->session->getServer()->getConfig()->getGameSettings()->getXboxAuth()) {
+			$this->session->disconnect(TranslationFactory::translate('session.login.failed'));
+			$this->session->closeLater('Not signed in to Xbox Live');
+
+			return;
+		}
 
 		$loginData = new LoginData(
-			username: $username,
-			uuid: Uuid::fromString($claims->leguuid),
-			xuid: '',
-			chainData: json_decode($packet->authInfoJson, true),
+			username: $identity->username,
+			uuid: $identity->uuid,
+			xuid: $identity->xuid,
+			chainData: json_decode($chainJson, true),
 			clientData: $packet->clientDataJwt,
-			protocolVersion: $packet->protocol
+			protocolVersion: $packet->protocol,
+			publicKey: $identity->publicKey,
+			authenticated: $identity->authenticated
 		);
 
-		$this->session->getLogger()->info("Player: " . Colors::AQUA . $username);
-		$this->session->setUsername($username);
+		$this->session->getLogger()->info("Player: " . Colors::AQUA . $identity->username);
+		$this->session->setUsername($identity->username);
 		$this->session->getLogger()->setPrefix("NetworkSession: " . $this->session->getDisplayName());
-		$player = ProxyServer::getInstance()->getPlayerManager()->createPlayer($this->session, $loginData, $packet);
+
+		$player = $this->session->getServer()->getPlayerManager()->createPlayer($this->session, $loginData, $packet);
 		$this->session->setPlayer($player);
+
+		$this->session->onClientLoginSuccess();
 	}
 
 	/**
@@ -251,7 +187,7 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 	 *
 	 * @throws PacketHandlingException
 	 */
-	private function checkPublicKey(mixed $publicKey) : void
+	private function checkPublicKey(string $publicKey) : void
 	{
 		$expected = $this->session->getAuthenticatedPublicKey();
 		if ($expected !== null && $publicKey !== $expected) {
@@ -302,25 +238,6 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		return $clientData;
 	}
 
-	/**
-	 * @param array<string, mixed> $bodyArray
-	 *
-	 * @throws PacketHandlingException
-	 *                                 Thanks to PocketMine-MP for this code!
-	 */
-	protected function mapXboxTokenBody(array $bodyArray) : XboxAuthJwtBody
-	{
-		$mapper = $this->defaultJsonMapper('OpenID JWT body');
-
-		try {
-			$header = $mapper->map($bodyArray, new XboxAuthJwtBody());
-		} catch (\JsonMapper_Exception $e) {
-			throw PacketHandlingException::wrap($e);
-		}
-
-		return $header;
-	}
-
 	private function defaultJsonMapper(string $logContext) : \JsonMapper
 	{
 		$mapper = new \JsonMapper();
@@ -330,15 +247,6 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		$mapper->bEnforceMapType = false;
 
 		return $mapper;
-	}
-
-	private static function calculateUuidFromXuid(string $xuid) : UuidInterface
-	{
-		$hash = md5('pocket-auth-1-xuid:' . $xuid, true);
-		$hash[6] = chr((ord($hash[6]) & 0x0F) | 0x30);
-		$hash[8] = chr((ord($hash[8]) & 0x3F) | 0x80);
-
-		return Uuid::fromBytes($hash);
 	}
 
 	/**
