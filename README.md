@@ -54,21 +54,6 @@ https://github.com/AquaRelay/AquaRelay/releases
 3. Start the server using the start script files.
 4. Change the `config.yml` file
 
-### Network
-
-Players on 1.26.50 and newer connect over NetherNet, older ones over RakNet. With the default settings, these ports have to be open:
-
-| Port | Used for |
-| --- | --- |
-| 19132 UDP | RakNet |
-| 19132 TCP | Joining over NetherNet |
-| 7551 UDP | Finding the proxy on the local network |
-| Any free UDP port | Game traffic over NetherNet |
-
-Behind a firewall, set `udp-port` or `udp-port-range` in the `nethernet` section of `config.yml`, so the game traffic only uses ports you opened. Behind NAT, also put your public IP into `advertise-addresses`.
-
-Backends are reached over the same transport as the player. If a backend only supports one of them, set its `transport` to `raknet` or `nethernet`.
-
 ---
 
 ## Usage
