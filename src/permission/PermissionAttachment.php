@@ -28,6 +28,7 @@ use function strtolower;
 
 final class PermissionAttachment
 {
+	/** @var array<string, bool> */
 	private array $permissions = [];
 
 	public function setPermission(string $permission, bool $value = true) : void
@@ -35,6 +36,14 @@ final class PermissionAttachment
 		$this->permissions[strtolower($permission)] = $value;
 	}
 
+	public function unsetPermission(string $permission) : void
+	{
+		unset($this->permissions[strtolower($permission)]);
+	}
+
+	/**
+	 * @return array<string, bool>
+	 */
 	public function getPermissions() : array
 	{
 		return $this->permissions;

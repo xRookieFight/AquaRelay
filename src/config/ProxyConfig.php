@@ -32,6 +32,7 @@ use aquarelay\config\category\PermissionSettings;
 use aquarelay\config\category\ResourcePackSettings;
 use aquarelay\config\category\ServerSettings;
 use Symfony\Component\Yaml\Yaml;
+use function is_array;
 
 readonly class ProxyConfig
 {
@@ -56,7 +57,7 @@ readonly class ProxyConfig
 
 		$gameSettings = $data['game-settings'];
 		$serverSettings = $data['server-settings'];
-		$permissionSettings = $data['permissions'];
+		$permissionSettings = $data['permissions'] ?? [];
 		$miscSettings = $data['misc-settings'];
 		$networkSettings = $data['network-settings'];
 		$resourcePackSettings = $data['resource_pack-settings'];
@@ -72,9 +73,7 @@ readonly class ProxyConfig
 				(array) $serverSettings["servers"],
 				$serverSettings['selection-strategy']
 			),
-			new PermissionSettings(
-				(array) $permissionSettings
-			),
+			PermissionSettings::fromArray(is_array($permissionSettings) ? $permissionSettings : []),
 			new MiscSettings(
 				(bool) $miscSettings['debug-mode'],
 				$miscSettings['log-name'],

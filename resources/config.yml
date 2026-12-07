@@ -22,12 +22,31 @@ server-settings:
   selection-strategy: priority # priority | round-robin | random
 
 permissions:
-  xRookieFight: # Example permissions
-    - aquarelay.command.proxylist
-    - aquarelay.command.transfer.*
-  GabBiswajit:
-    - aquarelay.command.proxystop
-    - aquarelay.command.proxylist
+  default-group: "" # Group automatically assigned to all players (empty = none)
+  groups: {}
+  # Example groups:
+  #   default:
+  #     permissions:
+  #       - aquarelay.command.proxylist
+  #   moderator:
+  #     inherit:
+  #       - default
+  #     permissions:
+  #       - aquarelay.command.transfer.*
+  #       - -aquarelay.command.transfer.other
+  #   admin:
+  #     inherit:
+  #       - moderator
+  #     permissions:
+  #       - "*"
+  players: {}
+  # Example player entries (keyed by XUID or player name):
+  #   "2535412345678901":
+  #     groups:
+  #       - admin
+  #   ExamplePlayer:
+  #     - aquarelay.command.proxylist
+  #     - -aquarelay.command.proxystop
 
 misc-settings:
   debug-mode: false # Enables debug logging for development and troubleshooting

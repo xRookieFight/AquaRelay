@@ -336,7 +336,7 @@ class Player implements CommandSender, PermissionHolder
 
 	public function hasPermission(string $permission) : bool
 	{
-		return $this->getServer()->getPermissionManager()->hasPermission($this->getName(), $permission);
+		return $this->getServer()->getPermissionManager()->hasPermission($this->getName(), $permission, $this->getXuid());
 	}
 
 	public function getServer() : ProxyServer
