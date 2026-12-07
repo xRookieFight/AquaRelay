@@ -60,6 +60,8 @@ use pmmp\thread\Thread;
 use pmmp\thread\ThreadSafeArray;
 use pocketmine\network\mcpe\protocol\PacketPool;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
+use pocketmine\network\mcpe\protocol\StartGamePacket;
+use pocketmine\network\mcpe\protocol\types\ServerTelemetryData;
 use pocketmine\snooze\SleeperHandler;
 use function count;
 use function error_get_last;
@@ -199,6 +201,11 @@ class ProxyServer
 
 		ZlibCompressor::setInstance(new ZlibCompressor($compressionLevel, $compressionThreshold, ZlibCompressor::DEFAULT_MAX_DECOMPRESSION_SIZE));
 		$this->logger->debug('ZLib compressor initialized');
+
+		// the packet decodes into this property by reference, PHP refuses that as long as it has no value
+		$startGame = new StartGamePacket();
+		$startGame->serverTelemetryData = new ServerTelemetryData('', '', '', '');
+		PacketPool::getInstance()->registerPacket($startGame);
 
 		$this->logger->info('Initializing RakLib Interface...');
 		$this->interface = new RakLibInterface($this->dataPath, $this->logger, $this->getAddress(), $this->getPort(), $this->getConfig()->getNetworkSettings()->getMaxMtu());
