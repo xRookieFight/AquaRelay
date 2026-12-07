@@ -191,7 +191,7 @@ final class BackendRakClient extends Session implements BackendClient
 
 	protected function sendGamePayload(string $payload) : void
 	{
-		$this->sendEncapsulatedRaw(RakLibInterface::MCPE_RAKNET_PACKET_ID . $payload);
+		$this->sendEncapsulatedRaw(RakLibInterface::MCPE_RAKNET_PACKET_ID . $payload, PacketReliability::RELIABLE_ORDERED);
 	}
 
 	protected function onPingMeasure(int $pingMS) : void
