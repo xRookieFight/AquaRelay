@@ -24,7 +24,9 @@ declare(strict_types=1);
 
 namespace aquarelay\network;
 
+use aquarelay\lang\TranslationFactory;
 use aquarelay\utils\InstanceTrait;
+use function microtime;
 use function spl_object_id;
 
 class NetworkSessionManager
@@ -66,14 +68,38 @@ class NetworkSessionManager
 		return $this->pendingLoginSessions;
 	}
 
-	public function tick() : void
+	/**
+	 * Drops everybody who connected but never finished the login.
+	 *
+	 * @param int $loginTimeout in seconds, 0 waits forever
+	 */
+	public function tick(int $loginTimeout) : void
 	{
-		foreach ($this->sessions as $id => $session) {
-			$session->tick();
-			if (!$session->isConnected()) {
-				unset($this->sessions[$id]);
+		if ($loginTimeout <= 0) {
+			return;
+		}
+
+		$deadline = microtime(true) - $loginTimeout;
+		foreach ($this->pendingLoginSessions as $session) {
+			// the rest connected even later
+			if ($session->getConnectTime() > $deadline) {
+				break;
+			}
+			$this->markLoginReceived($session);
+			$session->disconnect(TranslationFactory::translate('session.login.timeout'), 'Login timed out');
+		}
+	}
+
+	public function countByAddress(string $address) : int
+	{
+		$count = 0;
+		foreach ($this->sessions as $session) {
+			if ($session->getAddress() === $address) {
+				$count++;
 			}
 		}
+
+		return $count;
 	}
 
 	public function getSessionById(int $sessionId, TransportType $transport = TransportType::RAKNET) : ?NetworkSession

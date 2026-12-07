@@ -61,6 +61,7 @@ use raklib\generic\DisconnectReason;
 use raklib\utils\InternetAddress;
 use function count;
 use function json_encode;
+use function microtime;
 use function random_bytes;
 use const JSON_THROW_ON_ERROR;
 
@@ -82,6 +83,8 @@ class NetworkSession
 	private ?AbstractUpstreamPacketHandler $handler;
 	private ?Player $player = null;
 	private \PrefixedLogger $logger;
+	private readonly float $connectTime;
+	private readonly ?PacketRateLimiter $rateLimiter;
 
 	public function __construct(
 		private readonly ProxyServer           $server,
@@ -94,8 +97,12 @@ class NetworkSession
 		private readonly TransportType         $transportType = TransportType::RAKNET,
 		private readonly ?string               $authenticatedPublicKey = null
 	) {
+		$this->connectTime = microtime(true);
+		$packetLimit = $this->server->getConfig()->getNetworkSettings()->getMaxPacketsPerSecond();
+		$this->rateLimiter = $packetLimit > 0 ? new PacketRateLimiter($packetLimit, $this->connectTime) : null;
+
 		$this->manager->add($this);
-		$this->logger = new \PrefixedLogger($this->server->getLogger(), "NetworkSession: " . $this->getDisplayName());
+		$this->logger =new \PrefixedLogger($this->server->getLogger(), "NetworkSession: " . $this->getDisplayName());
 		$this->setHandler(new UpstreamPreLoginHandler($this, $this->server->getLogger()));
 	}
 
@@ -122,6 +129,11 @@ class NetworkSession
 	public function getSessionId() : int
 	{
 		return $this->sessionId;
+	}
+
+	public function getConnectTime() : float
+	{
+		return $this->connectTime;
 	}
 
 	public function getTransportType() : TransportType
@@ -156,6 +168,9 @@ class NetworkSession
 				$payload = $this->encryptionContext->decrypt($payload);
 			}
 			foreach (PacketBatchDecoder::decodeRaw($payload, $this->enableCompression !== null) as $buffer) {
+				if ($this->rateLimiter?->consume(microtime(true)) === false) {
+					throw new PacketHandlingException('Too many packets');
+				}
 				$this->processSinglePacket($buffer);
 			}
 		});
@@ -343,6 +358,7 @@ class NetworkSession
 
 	public function onClientLoginSuccess() : void
 	{
+		$this->manager->markLoginReceived($this);
 		$this->getLogger()->debug('Login handled. Starting Resource Pack sequence...');
 
 		$this->sendDataPacket(PlayStatusPacket::create(PlayStatusPacket::LOGIN_SUCCESS));

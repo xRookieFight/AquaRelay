@@ -53,7 +53,7 @@ class NetherNetInterface implements ServerListener
 	private array $sessions = [];
 	private bool $running = false;
 
-	/** @var \Closure(int, string, int, ?string) : NetworkSession */
+	/** @var \Closure(int, string, int, ?string) : ?NetworkSession null if the client has to go */
 	private \Closure $onConnect;
 
 	/** @var \Closure(NetworkSession, string) : void */
@@ -175,7 +175,12 @@ class NetherNetInterface implements ServerListener
 
 	public function onSessionOpen(int $sessionId, string $address, int $port, ?string $authenticatedPublicKey) : void
 	{
-		$this->sessions[$sessionId] = ($this->onConnect)($sessionId, $address, $port, $authenticatedPublicKey);
+		$session = ($this->onConnect)($sessionId, $address, $port, $authenticatedPublicKey);
+		if ($session === null) {
+			$this->interface->closeSession($sessionId);
+			return;
+		}
+		$this->sessions[$sessionId] = $session;
 	}
 
 	public function onSessionClose(int $sessionId, string $reason) : void

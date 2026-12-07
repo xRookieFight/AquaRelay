@@ -60,7 +60,7 @@ class RakLibInterface implements ServerEventListener
 	/** @var NetworkSession[] */
 	private array $sessions = [];
 
-	/** @var callable(int, string, int): NetworkSession */
+	/** @var callable(int, string, int): ?NetworkSession null if the client has to go */
 	private $onConnect;
 
 	/** @var callable(NetworkSession, string): void */
@@ -139,7 +139,12 @@ class RakLibInterface implements ServerEventListener
 
 	public function onClientConnect(int $sessionId, string $address, int $port, int $clientID) : void
 	{
-		$this->sessions[$sessionId] = ($this->onConnect)($sessionId, $address, $port);
+		$session = ($this->onConnect)($sessionId, $address, $port);
+		if ($session === null) {
+			$this->interface->closeSession($sessionId);
+			return;
+		}
+		$this->sessions[$sessionId] = $session;
 	}
 
 	public function onPacketReceive(int $sessionId, string $packet) : void

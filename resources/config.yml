@@ -52,6 +52,9 @@ network-settings:
   compression-level: 6 # Compression level used for network packets (higher = more compression)
   max-mtu: 1492 # Maximum MTU size for RakNet packets
   encryption: true # Encrypts the traffic of RakNet players and makes sure nobody joins with a stolen login. NetherNet is always encrypted
+  login-timeout: 30 # Seconds a player has to finish the login (0 = no limit)
+  max-connections-per-address: 10 # Connections a single IP address can have at the same time (0 = no limit)
+  max-packets-per-second: 500 # Average number of packets a player can send per second before they get kicked (0 = no limit)
 
   # NetherNet is the transport of clients on 1.26.50 and newer, older ones use RakNet
   # It needs the datachannel PHP extension

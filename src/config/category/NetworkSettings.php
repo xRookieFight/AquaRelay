@@ -26,6 +26,10 @@ namespace aquarelay\config\category;
 
 final class NetworkSettings
 {
+	public const DEFAULT_LOGIN_TIMEOUT = 30;
+	public const DEFAULT_MAX_CONNECTIONS_PER_ADDRESS = 10;
+	public const DEFAULT_MAX_PACKETS_PER_SECOND = 500;
+
 	public function __construct(
 		private string $bindAddress,
 		private int $bindPort,
@@ -33,7 +37,10 @@ final class NetworkSettings
 		private int $compressionLevel,
 		private int $maxMtu,
 		private NetherNetSettings $netherNetSettings = new NetherNetSettings(),
-		private bool $encryption = true
+		private bool $encryption = true,
+		private int $loginTimeout = self::DEFAULT_LOGIN_TIMEOUT,
+		private int $maxConnectionsPerAddress = self::DEFAULT_MAX_CONNECTIONS_PER_ADDRESS,
+		private int $maxPacketsPerSecond = self::DEFAULT_MAX_PACKETS_PER_SECOND
 	) {}
 
 	public function getBindAddress() : string
@@ -102,5 +109,44 @@ final class NetworkSettings
 	public function setEncryptionEnabled(bool $encryption) : void
 	{
 		$this->encryption = $encryption;
+	}
+
+	/**
+	 * Returns the number of seconds a player has to finish the login, 0 if there is no limit.
+	 */
+	public function getLoginTimeout() : int
+	{
+		return $this->loginTimeout;
+	}
+
+	public function setLoginTimeout(int $loginTimeout) : void
+	{
+		$this->loginTimeout = $loginTimeout;
+	}
+
+	/**
+	 * Returns 0 if there is no limit.
+	 */
+	public function getMaxConnectionsPerAddress() : int
+	{
+		return $this->maxConnectionsPerAddress;
+	}
+
+	public function setMaxConnectionsPerAddress(int $maxConnectionsPerAddress) : void
+	{
+		$this->maxConnectionsPerAddress = $maxConnectionsPerAddress;
+	}
+
+	/**
+	 * Returns 0 if there is no limit.
+	 */
+	public function getMaxPacketsPerSecond() : int
+	{
+		return $this->maxPacketsPerSecond;
+	}
+
+	public function setMaxPacketsPerSecond(int $maxPacketsPerSecond) : void
+	{
+		$this->maxPacketsPerSecond = $maxPacketsPerSecond;
 	}
 }

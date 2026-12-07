@@ -89,7 +89,10 @@ readonly class ProxyConfig
 				(int) $networkSettings['compression-level'],
 				(int) $networkSettings['max-mtu'],
 				NetherNetSettings::fromArray((array) ($networkSettings['nethernet'] ?? [])),
-				(bool) ($networkSettings['encryption'] ?? true)
+				(bool) ($networkSettings['encryption'] ?? true),
+				(int) ($networkSettings['login-timeout'] ?? NetworkSettings::DEFAULT_LOGIN_TIMEOUT),
+				(int) ($networkSettings['max-connections-per-address'] ?? NetworkSettings::DEFAULT_MAX_CONNECTIONS_PER_ADDRESS),
+				(int) ($networkSettings['max-packets-per-second'] ?? NetworkSettings::DEFAULT_MAX_PACKETS_PER_SECOND)
 			),
 			new ResourcePackSettings(
 				(bool) $resourcePackSettings['enabled'],

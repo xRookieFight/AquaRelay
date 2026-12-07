@@ -545,6 +545,7 @@ class ProxyServer
 		$this->getScheduler()->processAll();
 		$this->handleConsoleInput();
 		$this->netherNetClientManager->tick();
+		NetworkSessionManager::getInstance()->tick($this->getConfig()->getNetworkSettings()->getLoginTimeout());
 
 		foreach (NetworkSessionManager::getInstance()->getSessions() as $session) {
 			$player = $session->getPlayer();
@@ -587,8 +588,23 @@ class ProxyServer
 		return new NetherNetInterface($this->logger, $factory, $networkId);
 	}
 
-	private function handleConnect(int $sessionId, string $ip, int $port) : NetworkSession
+	private function hasTooManyConnections(string $ip) : bool
 	{
+		$limit = $this->getConfig()->getNetworkSettings()->getMaxConnectionsPerAddress();
+		if ($limit <= 0 || NetworkSessionManager::getInstance()->countByAddress($ip) < $limit) {
+			return false;
+		}
+		$this->logger->debug("Refused a connection, $ip already has $limit of them");
+
+		return true;
+	}
+
+	private function handleConnect(int $sessionId, string $ip, int $port) : ?NetworkSession
+	{
+		if ($this->hasTooManyConnections($ip)) {
+			return null;
+		}
+
 		$session = new NetworkSession(
 			$this,
 			NetworkSessionManager::getInstance(),
@@ -604,8 +620,12 @@ class ProxyServer
 		return $session;
 	}
 
-	private function handleNetherNetConnect(int $sessionId, string $ip, int $port, ?string $authenticatedPublicKey) : NetworkSession
+	private function handleNetherNetConnect(int $sessionId, string $ip, int $port, ?string $authenticatedPublicKey) : ?NetworkSession
 	{
+		if ($this->hasTooManyConnections($ip)) {
+			return null;
+		}
+
 		$session = new NetworkSession(
 			$this,
 			NetworkSessionManager::getInstance(),
