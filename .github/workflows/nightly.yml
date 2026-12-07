@@ -28,11 +28,11 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@2.32.0
+        uses: altayofficial/setup-php-action@altay-1.0.0
         with:
           php-version: "8.3"
-        env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          install-path: "${{ runner.temp }}/php"
+          pm-version-major: "5"
 
       - name: Configure git for HTTPS
         run: git config --global url."https://github.com/".insteadOf "git@github.com:"
