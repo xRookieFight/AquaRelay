@@ -55,6 +55,7 @@ network-settings:
   login-timeout: 30 # Seconds a player has to finish the login (0 = no limit)
   max-connections-per-address: 10 # Connections a single IP address can have at the same time (0 = no limit)
   max-packets-per-second: 500 # Average number of packets a player can send per second before they get kicked (0 = no limit)
+  forwarding-secret: "" # Signs the identity of players sent to the backends, so that they can tell our logins from fake ones (empty = no signature)
 
   # NetherNet is the transport of clients on 1.26.50 and newer, older ones use RakNet
   # It needs the datachannel PHP extension

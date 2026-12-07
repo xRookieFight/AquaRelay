@@ -40,7 +40,8 @@ final class NetworkSettings
 		private bool $encryption = true,
 		private int $loginTimeout = self::DEFAULT_LOGIN_TIMEOUT,
 		private int $maxConnectionsPerAddress = self::DEFAULT_MAX_CONNECTIONS_PER_ADDRESS,
-		private int $maxPacketsPerSecond = self::DEFAULT_MAX_PACKETS_PER_SECOND
+		private int $maxPacketsPerSecond = self::DEFAULT_MAX_PACKETS_PER_SECOND,
+		private string $forwardingSecret = ''
 	) {}
 
 	public function getBindAddress() : string
@@ -148,5 +149,18 @@ final class NetworkSettings
 	public function setMaxPacketsPerSecond(int $maxPacketsPerSecond) : void
 	{
 		$this->maxPacketsPerSecond = $maxPacketsPerSecond;
+	}
+
+	/**
+	 * Returns an empty string if the identity of players is forwarded to backends without a signature.
+	 */
+	public function getForwardingSecret() : string
+	{
+		return $this->forwardingSecret;
+	}
+
+	public function setForwardingSecret(string $forwardingSecret) : void
+	{
+		$this->forwardingSecret = $forwardingSecret;
 	}
 }

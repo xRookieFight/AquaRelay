@@ -162,7 +162,8 @@ trait BackendHandshakeTrait
 					$this->encodeAndSend(EncryptionUtils::createSelfSignedLoginPacket(
 						$this->player->getLoginData(),
 						$this->getAnnouncedProtocol(),
-						$this->player->getNetworkSession()->getAddress()
+						$this->player->getNetworkSession()->getAddress(),
+						$this->player->getServer()->getConfig()->getNetworkSettings()->getForwardingSecret()
 					));
 
 					$this->connState = ConnectionState::POST_LOGIN;

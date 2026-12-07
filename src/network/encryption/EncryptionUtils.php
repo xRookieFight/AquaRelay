@@ -36,7 +36,9 @@ use function chunk_split;
 use function file_put_contents;
 use function gmp_init;
 use function gmp_strval;
+use function hash_hmac;
 use function hex2bin;
+use function implode;
 use function is_file;
 use function json_encode;
 use function ltrim;
@@ -160,7 +162,20 @@ final class EncryptionUtils
 		return self::signJwt(["alg" => "ES384", "x5u" => self::getPublicKeyDerBase64()], ["salt" => base64_encode($salt)]);
 	}
 
-	public static function createSelfSignedLoginPacket(LoginData $loginData, int $protocol, string $clientIp) : LoginPacket
+	/**
+	 * Signs the identity of a player with the secret shared between the proxy and its backends. The public key of the
+	 * proxy is part of it, so a signature can't be taken from one login and used in another.
+	 */
+	public static function signForwardedIdentity(string $secret, int $timestamp, string $publicKey, string $uuid, string $xuid, bool $authenticated, string $clientIp, string $username) : string
+	{
+		// the name comes last because it is the only value a player can put a line break into
+		return hash_hmac("sha256", implode("\n", [$timestamp, $publicKey, $uuid, $xuid, $authenticated ? "1" : "0", $clientIp, $username]), $secret);
+	}
+
+	/**
+	 * @param string $forwardingSecret empty to forward the identity without a signature
+	 */
+	public static function createSelfSignedLoginPacket(LoginData $loginData, int $protocol, string $clientIp, string $forwardingSecret = "") : LoginPacket
 	{
 		$publicKey = self::getPublicKeyDerBase64();
 		$header = ["alg" => "ES384", "x5u" => $publicKey];
@@ -168,9 +183,26 @@ final class EncryptionUtils
 		//The client data JWT is verified against our identity key (cpk), so it must be re-signed with our key.
 		[, $clientDataBody] = JWTUtils::parse($loginData->clientData);
 
-		$clientDataBody["AquaRelay_Authenticated"] = true;
+		$clientDataBody["AquaRelay_Authenticated"] = $loginData->authenticated;
 		$clientDataBody["AquaRelay_XUID"] = $loginData->xuid;
 		$clientDataBody["AquaRelay_IP"] = $clientIp;
+
+		// the client may have put its own values there
+		unset($clientDataBody["AquaRelay_Timestamp"], $clientDataBody["AquaRelay_Signature"]);
+		if ($forwardingSecret !== "") {
+			$timestamp = time();
+			$clientDataBody["AquaRelay_Timestamp"] = $timestamp;
+			$clientDataBody["AquaRelay_Signature"] = self::signForwardedIdentity(
+				$forwardingSecret,
+				$timestamp,
+				$publicKey,
+				$loginData->uuid->toString(),
+				$loginData->xuid,
+				$loginData->authenticated,
+				$clientIp,
+				$loginData->username
+			);
+		}
 
 		$clientDataJwt = self::signJwt($header, $clientDataBody);
 

@@ -92,7 +92,8 @@ readonly class ProxyConfig
 				(bool) ($networkSettings['encryption'] ?? true),
 				(int) ($networkSettings['login-timeout'] ?? NetworkSettings::DEFAULT_LOGIN_TIMEOUT),
 				(int) ($networkSettings['max-connections-per-address'] ?? NetworkSettings::DEFAULT_MAX_CONNECTIONS_PER_ADDRESS),
-				(int) ($networkSettings['max-packets-per-second'] ?? NetworkSettings::DEFAULT_MAX_PACKETS_PER_SECOND)
+				(int) ($networkSettings['max-packets-per-second'] ?? NetworkSettings::DEFAULT_MAX_PACKETS_PER_SECOND),
+				(string) ($networkSettings['forwarding-secret'] ?? '')
 			),
 			new ResourcePackSettings(
 				(bool) $resourcePackSettings['enabled'],
