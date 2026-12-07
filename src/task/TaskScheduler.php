@@ -149,7 +149,11 @@ class TaskScheduler
 
 			try {
 				$task->onRun();
-				if ($task instanceof DelayedTask && $task->isReady()) {
+				if ($task instanceof DelayedTask) {
+					if ($task->isReady()) {
+						unset($this->tasks[$taskId], $this->taskOwners[$taskId]);
+					}
+				} elseif (!$task instanceof RepeatingTask) {
 					unset($this->tasks[$taskId], $this->taskOwners[$taskId]);
 				}
 			} catch (\Throwable $e) {

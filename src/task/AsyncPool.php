@@ -24,6 +24,8 @@ declare(strict_types=1);
 
 namespace aquarelay\task;
 
+use aquarelay\ProxyServer;
+use pmmp\thread\Thread;
 use function array_values;
 use function count;
 use function spl_object_id;
@@ -64,6 +66,9 @@ class AsyncPool
 		$minUsage = PHP_INT_MAX;
 
 		foreach ($this->workers as $i => $entry) {
+			if (!$entry->isAlive()) {
+				continue;
+			}
 			$usage = $entry->getQueueSize();
 			if ($usage < $minUsage) {
 				$worker = $i;
@@ -76,7 +81,7 @@ class AsyncPool
 
 		if (($worker === null) || ($minUsage > 0 && count($this->workers) < $this->workerCount)) {
 			for ($i = 0; $i < $this->workerCount; ++$i) {
-				if (!isset($this->workers[$i])) {
+				if (!isset($this->workers[$i]) || !$this->workers[$i]->isAlive()) {
 					$worker = $i;
 
 					break;
@@ -102,9 +107,9 @@ class AsyncPool
 
 		$task->setSubmitted();
 
-		if (!isset($this->workers[$worker]) || !$this->workers[$worker]->isRunning()) {
+		if (!isset($this->workers[$worker]) || !$this->workers[$worker]->isAlive()) {
 			$this->workers[$worker] = new AsyncWorker($worker, $this->workerMemoryLimit);
-			$this->workers[$worker]->start();
+			$this->workers[$worker]->start(Thread::INHERIT_ALL);
 		}
 
 		$this->workers[$worker]->submitTask($task);
@@ -129,15 +134,38 @@ class AsyncPool
 
 	/**
 	 * Collect finished tasks from all workers.
+	 *
+	 * @return list<AsyncTask>
 	 */
 	public function collectTasks() : array
 	{
+		foreach ($this->workers as $worker) {
+			if ($worker->isAlive()) {
+				$worker->collectTasks();
+			}
+		}
+
 		$finished = [];
 
 		foreach ($this->pendingTasks as $id => $task) {
-			if ($task->isFinished()) {
+			try {
 				$task->checkProgressUpdates();
-				$task->onCompletion();
+			} catch (\Throwable $e) {
+				$logger = ProxyServer::getInstance()?->getLogger();
+				if ($logger !== null) {
+					$logger->logException($e);
+				}
+			}
+
+			if ($task->isFinished()) {
+				try {
+					$task->onCompletion();
+				} catch (\Throwable $e) {
+					$logger = ProxyServer::getInstance()?->getLogger();
+					if ($logger !== null) {
+						$logger->logException($e);
+					}
+				}
 				$finished[] = $task;
 				unset($this->pendingTasks[$id]);
 			}
@@ -148,6 +176,8 @@ class AsyncPool
 
 	/**
 	 * Get all pending tasks.
+	 *
+	 * @return list<AsyncTask>
 	 */
 	public function getPendingTasks() : array
 	{
@@ -172,12 +202,14 @@ class AsyncPool
 
 	/**
 	 * Get running worker IDs.
+	 *
+	 * @return list<int>
 	 */
 	public function getRunningWorkers() : array
 	{
 		$running = [];
 		foreach ($this->workers as $i => $worker) {
-			if ($worker->isRunning()) {
+			if ($worker->isAlive()) {
 				$running[] = $i;
 			}
 		}
@@ -187,6 +219,8 @@ class AsyncPool
 
 	/**
 	 * Get task queue sizes by worker.
+	 *
+	 * @return array<int, int>
 	 */
 	public function getTaskQueueSizes() : array
 	{
@@ -207,7 +241,7 @@ class AsyncPool
 		$time = time();
 
 		foreach ($this->workers as $i => $worker) {
-			if ($worker->isRunning() && $time > $this->workerLastUsed[$i] + $idleTimeout && $worker->getQueueSize() === 0) {
+			if ($worker->isAlive() && $time > $this->workerLastUsed[$i] + $idleTimeout && $worker->getQueueSize() === 0) {
 				$worker->quit();
 				unset($this->workers[$i]);
 				++$ret;
@@ -223,9 +257,7 @@ class AsyncPool
 	public function shutdown() : void
 	{
 		foreach ($this->workers as $worker) {
-			if ($worker->isRunning()) {
-				$worker->quit();
-			}
+			$worker->quit();
 		}
 		$this->workers = [];
 		$this->pendingTasks = [];
@@ -259,7 +291,7 @@ class AsyncPool
 	{
 		for ($i = 0; $i < $this->workerCount; ++$i) {
 			$worker = new AsyncWorker($i, $this->workerMemoryLimit);
-			$worker->start();
+			$worker->start(Thread::INHERIT_ALL);
 			$this->workers[$i] = $worker;
 			$this->workerLastUsed[$i] = time();
 		}

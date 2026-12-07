@@ -31,6 +31,7 @@ use function pcntl_signal;
 use function sapi_windows_set_ctrl_handler;
 use const PHP_WINDOWS_EVENT_CTRL_BREAK;
 use const PHP_WINDOWS_EVENT_CTRL_C;
+use const SIG_DFL;
 use const SIGHUP;
 use const SIGINT;
 use const SIGTERM;
@@ -62,5 +63,22 @@ final class SignalHandler{
 			}
 			pcntl_async_signals(true);
 		}
+	}
+
+	public function unregister() : void
+	{
+		if ($this->interruptCallback === null) {
+			return;
+		}
+
+		if (function_exists('sapi_windows_set_ctrl_handler')) {
+			sapi_windows_set_ctrl_handler($this->interruptCallback, false);
+		} elseif (function_exists('pcntl_signal')) {
+			foreach ([SIGTERM, SIGINT, SIGHUP] as $signal) {
+				pcntl_signal($signal, SIG_DFL);
+			}
+		}
+
+		$this->interruptCallback = null;
 	}
 }

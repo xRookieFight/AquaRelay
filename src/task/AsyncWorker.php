@@ -24,7 +24,8 @@ declare(strict_types=1);
 
 namespace aquarelay\task;
 
-use pmmp\thread\ThreadSafeArray;
+use pmmp\thread\Runnable;
+use pmmp\thread\Thread;
 use pmmp\thread\Worker;
 use function ini_set;
 
@@ -37,21 +38,17 @@ class AsyncWorker extends Worker
 	/** @var mixed[] */
 	private static array $store = [];
 
-	private ThreadSafeArray $queue;
-
 	public function __construct(
 		private int $id,
 		private int $memoryLimit = -1
-	) {
-		$this->queue = new ThreadSafeArray();
-	}
+	) {}
 
 	/**
 	 * Submit a task to this worker.
 	 */
 	public function submitTask(AsyncTask $task) : void
 	{
-		$this->queue[] = $task;
+		$this->stack($task);
 	}
 
 	/**
@@ -59,7 +56,7 @@ class AsyncWorker extends Worker
 	 */
 	public function getQueueSize() : int
 	{
-		return $this->queue->count();
+		return $this->getStacked();
 	}
 
 	/**
@@ -71,11 +68,37 @@ class AsyncWorker extends Worker
 	}
 
 	/**
+	 * Returns true if the worker thread has been started and not yet shut down.
+	 */
+	public function isAlive() : bool
+	{
+		return $this->isStarted() && !$this->isShutdown();
+	}
+
+	/**
+	 * Drains finished tasks from the worker's internal collection queue.
+	 */
+	public function collectTasks() : int
+	{
+		return $this->collect(static fn(Runnable $task) : bool => $task instanceof AsyncTask && $task->isFinished());
+	}
+
+	/**
+	 * Shuts down the worker thread after pending work finishes.
+	 */
+	public function quit() : void
+	{
+		if ($this->isAlive()) {
+			$this->shutdown();
+		}
+	}
+
+	/**
 	 * Save data to thread-local storage.
 	 */
 	public function saveToThreadStore(string $identifier, mixed $value) : void
 	{
-		if (\Thread::getCurrentThread() !== $this) {
+		if (Thread::getCurrentThread() !== $this) {
 			throw new \LogicException('Thread-local data can only be stored in the thread context');
 		}
 		self::$store[$identifier] = $value;
@@ -86,7 +109,7 @@ class AsyncWorker extends Worker
 	 */
 	public function getFromThreadStore(string $identifier) : mixed
 	{
-		if (\Thread::getCurrentThread() !== $this) {
+		if (Thread::getCurrentThread() !== $this) {
 			throw new \LogicException('Thread-local data can only be fetched in the thread context');
 		}
 
@@ -98,30 +121,15 @@ class AsyncWorker extends Worker
 	 */
 	public function removeFromThreadStore(string $identifier) : void
 	{
-		if (\Thread::getCurrentThread() !== $this) {
+		if (Thread::getCurrentThread() !== $this) {
 			throw new \LogicException('Thread-local data can only be removed in the thread context');
 		}
 		unset(self::$store[$identifier]);
 	}
 
-	/**
-	 * Process tasks from queue.
-	 */
-	public function process() : int
+	public function run() : void
 	{
-		$count = 0;
-		while ($this->queue->count() > 0) {
-			$task = $this->queue->shift();
-			if ($task instanceof AsyncTask) {
-				try {
-					$task->run();
-				} catch (\Throwable $e) {
-				}
-				++$count;
-			}
-		}
-
-		return $count;
+		$this->onRun();
 	}
 
 	protected function onRun() : void

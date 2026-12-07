@@ -24,6 +24,8 @@ declare(strict_types=1);
 
 namespace aquarelay\task;
 
+use function max;
+
 class RepeatingTask extends Task
 {
 	private int $period;
@@ -36,8 +38,8 @@ class RepeatingTask extends Task
 		int $delay = 0
 	) {
 		parent::__construct();
-		$this->period = $period;
-		$this->delay = $delay;
+		$this->period = max(1, $period);
+		$this->delay = max(0, $delay);
 	}
 
 	public function getPeriod() : int

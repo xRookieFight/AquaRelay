@@ -219,7 +219,7 @@ final class ResourcePackManager
 				continue;
 			}
 
-			$extension = strtolower((string) (pathinfo($fullPath, PATHINFO_EXTENSION) ?? ''));
+			$extension = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION));
 			if (!in_array($extension, self::PACK_EXTENSIONS, true)) {
 				continue;
 			}
