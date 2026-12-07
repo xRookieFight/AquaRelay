@@ -1,0 +1,154 @@
+name: Draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "New release version (e.g. 1.0.3)"
+        required: true
+        type: string
+
+env:
+  PHP_VERSION: "8.3"
+
+jobs:
+  draft:
+    name: Create GitHub draft release
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Generate bot token
+        uses: actions/create-github-app-token@v2
+        id: app-token
+        with:
+          app-id: ${{ secrets.ALTAY_BOT_APP_ID }}
+          private-key: ${{ secrets.ALTAY_BOT_PRIVATE_KEY }}
+
+      - name: Resolve bot identity
+        id: bot
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          echo "name=$APP_SLUG[bot]" >> $GITHUB_OUTPUT
+          echo "email=$(gh api "/users/$APP_SLUG%5Bbot%5D" --jq .id)+$APP_SLUG[bot]@users.noreply.github.com" >> $GITHUB_OUTPUT
+
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@2.32.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+
+      - name: Validate version input
+        run: |
+          if [[ ! "${{ github.event.inputs.version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version must be in the form X.Y.Z"
+            exit 1
+          fi
+
+      - name: Bump version in ProxyServer
+        run: |
+          php -r '
+            $path = "src/ProxyServer.php";
+            $version = "${{ github.event.inputs.version }}";
+            $contents = file_get_contents($path);
+            $updated = preg_replace(
+              "/public const VERSION = \x27[^\x27]+\x27;/",
+              "public const VERSION = \x27$version\x27;",
+              $contents,
+              1,
+              $count
+            );
+            if($count !== 1){
+              throw new RuntimeException("Failed to bump VERSION");
+            }
+            file_put_contents($path, $updated);
+          '
+
+      - name: Commit and push version bump
+        id: version-bump
+        run: |
+          git config user.name "${{ steps.bot.outputs.name }}"
+          git config user.email "${{ steps.bot.outputs.email }}"
+          git add src/ProxyServer.php
+          git commit -m "Release ${{ github.event.inputs.version }} [ci skip]"
+          git push origin HEAD:${{ github.ref_name }}
+          echo SHA=$(git rev-parse HEAD) >> $GITHUB_OUTPUT
+
+      - name: Restore Composer package cache
+        uses: actions/cache@v4
+        with:
+          path: "~/.cache/composer"
+          key: "php-${{ env.PHP_VERSION }}-composer-release-${{ hashFiles('**/composer.json') }}"
+          restore-keys: "php-${{ env.PHP_VERSION }}-composer-release-"
+
+      - name: Install Composer dependencies
+        run: composer install --no-dev --classmap-authoritative --prefer-dist --no-interaction --ignore-platform-reqs
+
+      - name: Calculate build number
+        id: build-number
+        run: |
+          BUILD_NUMBER=$((1000+$GITHUB_RUN_NUMBER))
+          echo "Build number: $BUILD_NUMBER"
+          echo BUILD_NUMBER=$BUILD_NUMBER >> $GITHUB_OUTPUT
+
+      - name: Mark stable release build
+        run: |
+          php -r '
+            $path = "src/ProxyServer.php";
+            $contents = file_get_contents($path);
+            $updated = preg_replace(
+              "/public const IS_DEVELOPMENT = (true|false);/",
+              "public const IS_DEVELOPMENT = false;",
+              $contents,
+              1,
+              $count
+            );
+            if($count !== 1){
+              throw new RuntimeException("Failed to mark the build as a stable release");
+            }
+            file_put_contents($path, $updated);
+          '
+
+      - name: Build AquaRelay.phar
+        run: php -dphar.readonly=0 scripts/build.php --out AquaRelay.phar --build ${{ steps.build-number.outputs.BUILD_NUMBER }}
+
+      - name: Get AquaRelay release version
+        id: get-version
+        run: |
+          VERSION=$(php tools/dump-version.php version)
+          echo VERSION=$VERSION >> $GITHUB_OUTPUT
+          echo MCPE_VERSION=$(php tools/dump-version.php mcpe_version) >> $GITHUB_OUTPUT
+          echo TAG_NAME=$VERSION >> $GITHUB_OUTPUT
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release_artifacts
+          path: |
+            ${{ github.workspace }}/AquaRelay.phar
+
+      - name: Create draft release
+        uses: ncipollo/release-action@v1.15.0
+        id: create-draft
+        with:
+          artifacts: ${{ github.workspace }}/AquaRelay.phar
+          commit: ${{ github.ref_name }}
+          draft: true
+          prerelease: false
+          name: AquaRelay ${{ steps.get-version.outputs.VERSION }}
+          tag: ${{ steps.get-version.outputs.TAG_NAME }}
+          token: ${{ steps.app-token.outputs.token }}
+          body: |
+            **For Minecraft: Bedrock Edition ${{ steps.get-version.outputs.MCPE_VERSION }}**
+
+            Please see the [changelogs](${{ github.server_url }}/${{ github.repository }}/blob/${{ steps.get-version.outputs.VERSION }}/changelogs/${{ steps.get-version.outputs.VERSION }}.md) for details.
+
+            :warning: Found a bug? Report it on our [issue tracker](${{ github.server_url }}/${{ github.repository }}/issues). **We can't fix bugs if you don't report them.**

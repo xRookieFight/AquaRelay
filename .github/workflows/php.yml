@@ -2,9 +2,9 @@ name: Build Status
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "stable", "dev" ]
   pull_request:
-    branches: [ "master" ]
+    branches: [ "stable", "dev" ]
 
 jobs:
   php:

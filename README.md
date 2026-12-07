@@ -6,15 +6,15 @@
 </p>
 
 <p align="center">
-	<a href="https://github.com/xRookieFight/AquaRelay/actions/workflows/php.yml">
-      <img src="https://github.com/xRookieFight/AquaRelay/actions/workflows/php.yml/badge.svg" alt="Build Status" />
+	<a href="https://github.com/altayofficial/AquaRelay/actions/workflows/php.yml">
+      <img src="https://github.com/altayofficial/AquaRelay/actions/workflows/php.yml/badge.svg" alt="Build Status" />
     </a>
 	<a href="https://discord.gg/DYSEf2WGPQ">
       <img src="https://img.shields.io/discord/373199722573201408?label=discord&color=7289DA&logo=discord" alt="Discord" />
     </a>
 	<br>
-	<a href="https://github.com/xRookieFight/AquaRelay/releases">
-      <img alt="GitHub all releases" src="https://img.shields.io/github/downloads/xRookieFight/AquaRelay/total?label=downloads">
+	<a href="https://github.com/altayofficial/AquaRelay/releases">
+      <img alt="GitHub all releases" src="https://img.shields.io/github/downloads/altayofficial/AquaRelay/total?label=downloads">
     </a>
     <a href="https://www.gnu.org/licenses/lgpl-3.0.html" target="_blank">
       <img alt="License: LGPL-3" src="https://img.shields.io/badge/License-LGPL--3-yellow.svg" />
@@ -46,7 +46,7 @@
 
 ### Download
 You can download the latest release from:
-https://github.com/AquaRelay/AquaRelay/releases
+https://github.com/altayofficial/AquaRelay/releases
 
 ### Setup
 1. Download PHP (minimum 8.3)
@@ -79,7 +79,7 @@ AquaRelay acts as a transparent layer between clients and backend servers.
 ### Running from source
 
 ```bash
-git clone https://github.com/AquaRelay/AquaRelay.git
+git clone https://github.com/altayofficial/AquaRelay.git
 cd AquaRelay
 composer install
 php AquaRelay.php
@@ -95,7 +95,7 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 ## Support
 
 * 💬 Discord: [https://discord.gg/VBjqNgCPq4](https://discord.gg/VBjqNgCPq4)
-* 🐞 Issues: [https://github.com/AquaRelay/AquaRelay/issues](https://github.com/AquaRelay/AquaRelay/issues)
+* 🐞 Issues: [https://github.com/altayofficial/AquaRelay/issues](https://github.com/altayofficial/AquaRelay/issues)
 
 ---
 

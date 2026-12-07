@@ -26,7 +26,7 @@ Helpful resources:
 #### Reporting bugs or suggesting features
 
 Before opening a new issue, please check the existing issues to avoid duplicates:  
-👉 https://github.com/AquaRelay/AquaRelay/issues
+👉 https://github.com/altayofficial/AquaRelay/issues
 
 If no related issue exists, open a new one using the appropriate issue template and provide as much detail as possible:
 - Expected behavior
