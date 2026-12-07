@@ -1,6 +1,7 @@
 [submodule "scripts/php"]
 	path = scripts/php
 	url = https://github.com/pmmp/php-build-scripts.git
+	ignore = dirty
 [submodule "scripts/startup"]
 	path = scripts/startup
 	url = https://github.com/AquaRelay/scripts.git
