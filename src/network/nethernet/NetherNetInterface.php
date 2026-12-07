@@ -153,7 +153,7 @@ class NetherNetInterface implements ServerListener
 
 	public function setName(ProxyServer $server) : void
 	{
-		$ev = new QueryRegenerateEvent($server->getName(), $server->getSubMotd(), $server->getMaxPlayers(), $server->getOnlinePlayerCount());
+		$ev = new QueryRegenerateEvent($server->getMotd(),$server->getSubMotd(), $server->getMaxPlayers(), $server->getOnlinePlayerCount());
 		$ev->call();
 		$this->interface->setName(
 			implode(

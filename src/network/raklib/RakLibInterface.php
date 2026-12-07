@@ -184,7 +184,7 @@ class RakLibInterface implements ServerEventListener
 
 	public function setName(ProxyServer $server) : void
 	{
-		$ev = new QueryRegenerateEvent($server->getName(), $server->getSubMotd(), $server->getMaxPlayers(), $server->getOnlinePlayerCount());
+		$ev = new QueryRegenerateEvent($server->getMotd(),$server->getSubMotd(), $server->getMaxPlayers(), $server->getOnlinePlayerCount());
 		$ev->call();
 		$protocol = TransportType::RAKNET->getLatestProtocol();
 		$this->interface->setName(
@@ -198,7 +198,7 @@ class RakLibInterface implements ServerEventListener
 					$ev->getCurrentPlayers(),
 					$ev->getMaxPlayers(),
 					$this->rakServerId,
-					$ev->getSubMotd(),
+					rtrim(addcslashes($ev->getSubMotd(), ';'), '\\'),
 					'Survival', // This shouldn't matter since we're a proxy
 				]
 			) . ';'
