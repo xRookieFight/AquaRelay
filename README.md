@@ -1,5 +1,5 @@
 <p align="center">
-	<a href="https://aquarelay.dev">
+	<a href="https://getaltay.org/aquarelay">
        <img src=".github/readme/banner.png" alt="The AquaRelay logo" title="AquaRelay" loading="eager" />
 	</a><br>
 	<b>Blazingly fast, lightweight, and easy to use Minecraft: Bedrock Edition proxy server written in PHP</b>
@@ -25,7 +25,7 @@
 
 ## Features
 - Fast transfer support between Bedrock servers
-- Supports **PocketMine-MP**, **Nukkit**, and **PowerNukkitX**
+- Supports **Altay**, **Axolotl-PM**, **Nukkit**, and **PowerNukkitX**
 - Lightweight and minimal resource usage
 - Easy configuration with simple YAML files
 - Plugin-friendly architecture
@@ -36,9 +36,8 @@
 
 ## Requirements
 - **PHP 8.3 or higher**
-- The [datachannel](https://github.com/altayofficial/ext-datachannel) PHP extension, for players on 1.26.50 and newer
 - Supported OS: Linux, macOS, Windows
-- A Bedrock-compatible server (PocketMine-MP / Nukkit / PowerNukkitX)
+- A Bedrock-compatible server (Altay, Axolotl-PM / Nukkit / PowerNukkitX)
 
 ---
 
