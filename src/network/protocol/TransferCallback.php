@@ -26,7 +26,6 @@ namespace aquarelay\network\protocol;
 
 use aquarelay\network\handler\downstream\DownstreamInGameHandler;
 use aquarelay\player\Player;
-use aquarelay\server\BackendServer;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
@@ -46,9 +45,8 @@ class TransferCallback
 	private array $bufferedPackets = [];
 
 	public function __construct(
-		private readonly Player        $player,
-		private readonly ?BackendServer $sourceServer,
-		private readonly int           $targetDimension
+		private readonly Player $player,
+		private readonly int    $targetDimension
 	) {}
 
 	public function bufferPacket(ClientboundPacket $packet) : void

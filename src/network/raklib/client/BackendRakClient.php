@@ -102,7 +102,7 @@ final class BackendRakClient extends Session implements BackendClient
 
 		try {
 			// a transfer sent by the backend closes us while we are still reading
-			while (!$this->closed && ($buf = $this->socket->readPacket()) !== null) {
+			while (!$this->isClosed() && ($buf = $this->socket->readPacket()) !== null) {
 				$pid = ord($buf[0]);
 
 				if ($pid < self::ID_USER_PACKET_ENUM) {
@@ -118,7 +118,7 @@ final class BackendRakClient extends Session implements BackendClient
 					$this->handlePacket($pk);
 				}
 			}
-			if (!$this->closed) {
+			if (!$this->isClosed()) {
 				$this->update(microtime(true));
 			}
 		} catch (SocketException $e) {
@@ -130,6 +130,11 @@ final class BackendRakClient extends Session implements BackendClient
 		} catch (\Throwable $e) {
 			$this->getLogger()->logException($e);
 		}
+	}
+
+	private function isClosed() : bool
+	{
+		return $this->closed;
 	}
 
 	public function close() : void

@@ -205,10 +205,10 @@ final class PlayerRewriteUtils
 
 	private static function createEmptyChunk(int $chunkX, int $chunkZ, int $dimension) : LevelChunkPacket
 	{
-		$biomeSections = match ($dimension) {
-			DimensionIds::NETHER => 8,
-			DimensionIds::THE_END => 16,
-			default => 24,
+		[$dimensionId, $biomeSections] = match ($dimension) {
+			DimensionIds::NETHER => [DimensionIds::NETHER, 8],
+			DimensionIds::THE_END => [DimensionIds::THE_END, 16],
+			default => [DimensionIds::OVERWORLD, 24],
 		};
 
 		$buffer = '';
@@ -231,7 +231,7 @@ final class PlayerRewriteUtils
 
 		return LevelChunkPacket::create(
 			new ChunkPosition($chunkX, $chunkZ),
-			$dimension,
+			$dimensionId,
 			1, // subChunkCount
 			null, // subChunkRequestLimit
 			false, // cacheEnabled

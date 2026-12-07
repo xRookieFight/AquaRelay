@@ -5,3 +5,5 @@ parameters:
 		- tests
 	tmpDir: .phpstan-cache
 	treatPhpDocTypesAsCertain: false
+	dynamicConstantNames:
+		- aquarelay\ProxyServer::IS_DEVELOPMENT # the release workflow changes it

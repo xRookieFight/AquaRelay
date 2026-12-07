@@ -164,11 +164,10 @@ class Player implements CommandSender, PermissionHolder
 
 	public function handleBackendPacket(DataPacket $packet) : void
 	{
-		if ($this->handler !== null) {
-			if (!$packet->handle($this->handler)) {
-				$this->sendDataPacket($packet);
-			}
-		} else {
+		if ($this->handler !== null && $packet->handle($this->handler)) {
+			return;
+		}
+		if ($packet instanceof ClientboundPacket) {
 			$this->sendDataPacket($packet);
 		}
 	}
@@ -306,7 +305,7 @@ class Player implements CommandSender, PermissionHolder
 		}
 
 		if ($this->getBackendServer()?->getName() === $fallback->getName()) {
-			$this->getNetworkSession()->getLogger()->warning("Backend '{$this->getBackendServer()?->getName()}' down, disconnecting");
+			$this->getNetworkSession()->getLogger()->warning("Backend '{$fallback->getName()}' down, disconnecting");
 			$this->disconnect($reason);
 			return;
 		}

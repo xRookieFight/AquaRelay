@@ -97,7 +97,6 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 		}
 
 		$oldDownstream = $player->getDownstream();
-		$oldServer = $player->getBackendServer();
 
 		if ($oldDownstream !== null && $oldDownstream !== $player->getDownstream()) {
 			$oldDownstream->disconnect();
@@ -138,7 +137,7 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 			? PlayerRewriteUtils::determineDimensionId($oldDimension, $targetDim)
 			: $targetDim;
 
-		$transferCallback = new TransferCallback($player, $oldServer, $targetDim);
+		$transferCallback = new TransferCallback($player, $targetDim);
 		$rewriteData->transferCallback = $transferCallback;
 
 		$chunkRadiusPacket = new RequestChunkRadiusPacket();
@@ -149,7 +148,7 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 		$useFastTransfer = $player->getServer()->getConfig()->getMiscSettings()->getFastTransfer();
 
 		$startTransferWatchdog = function () use ($session, $player, $transferCallback, $useFastTransfer) : void {
-			$player->getServer()->getScheduler()->scheduleDelayed(function () use ($session, $player, $transferCallback, $useFastTransfer) : void {
+			$player->getServer()->getScheduler()->scheduleDelayed(function () use ($session, $player, $transferCallback) : void {
 				if (!$session->isConnected()) {
 					return;
 				}
@@ -160,7 +159,7 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 				}
 			}, $useFastTransfer ? 20 : 60);
 
-			$player->getServer()->getScheduler()->scheduleDelayed(function () use ($session, $player, $transferCallback, $useFastTransfer) : void {
+			$player->getServer()->getScheduler()->scheduleDelayed(function () use ($session, $player, $transferCallback) : void {
 				if (!$session->isConnected()) {
 					return;
 				}
