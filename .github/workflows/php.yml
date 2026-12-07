@@ -25,4 +25,13 @@ jobs:
         run: composer validate --strict
 
       - name: PHP Syntax Check
-        run: find . -name "*.php" -exec php -l {} \;
+        run: find src tests scripts tools -name "*.php" -print0 | xargs -0 -n1 php -l
+
+      - name: Install dependencies
+        run: composer install --ignore-platform-reqs --prefer-dist --no-interaction
+
+      - name: Run PHPStan
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=2G
+
+      - name: Run PHPUnit
+        run: vendor/bin/phpunit

@@ -26,3 +26,9 @@ identity.key
 logs
 plugins
 resourcepacks
+
+# Tests and static analysis
+.phpstan-cache
+.phpunit.cache
+phpstan.neon
+phpunit.xml
