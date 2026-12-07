@@ -29,7 +29,9 @@ use aquarelay\command\default\ProxyPluginsCommand;
 use aquarelay\command\default\ProxyStopCommand;
 use aquarelay\command\default\ProxyTransferCommand;
 use aquarelay\command\sender\CommandSender;
+use aquarelay\event\default\command\CommandEvent;
 use aquarelay\lang\TranslationFactory;
+use aquarelay\plugin\Plugin;
 use aquarelay\ProxyServer;
 use function array_shift;
 use function explode;
@@ -42,6 +44,9 @@ class SimpleCommandMap implements CommandMap {
 
 	/** @var Command[] */
 	private array $commands = [];
+
+	/** @var array<string, Plugin> */
+	private array $commandOwners = [];
 
 	public function __construct(
 		private ?\Logger $logger = null
@@ -58,16 +63,50 @@ class SimpleCommandMap implements CommandMap {
 		$this->register(new ProxyTransferCommand());
 	}
 
-	public function register(Command $command) : bool {
-		if (isset($this->commands[$command->getName()])) return false;
+	public function register(Command $command, ?Plugin $owner = null) : bool {
+		$name = strtolower($command->getName());
+		if (isset($this->commands[$name])) return false;
 
-		$this->commands[strtolower($command->getName())] = $command;
+		$this->commands[$name] = $command;
+		if ($owner !== null) {
+			$this->commandOwners[$name] = $owner;
+		}
 
 		foreach ($command->getAliases() as $alias) {
-			$this->commands[strtolower($alias)] = $command;
+			$lowerAlias = strtolower($alias);
+			if (!isset($this->commands[$lowerAlias])) {
+				$this->commands[$lowerAlias] = $command;
+			}
 		}
 
 		return true;
+	}
+
+	public function unregister(string $name) : bool {
+		$key = strtolower($name);
+		if (!isset($this->commands[$key])) {
+			return false;
+		}
+
+		$command = $this->commands[$key];
+		$canonical = strtolower($command->getName());
+
+		foreach ($this->commands as $label => $registered) {
+			if ($registered === $command) {
+				unset($this->commands[$label]);
+			}
+		}
+		unset($this->commandOwners[$canonical]);
+
+		return true;
+	}
+
+	public function unregisterPlugin(Plugin $plugin) : void {
+		foreach ($this->commandOwners as $name => $owner) {
+			if ($owner === $plugin) {
+				$this->unregister($name);
+			}
+		}
 	}
 
 	public function getCommand(string $name) : ?Command
@@ -90,6 +129,12 @@ class SimpleCommandMap implements CommandMap {
 
 		$label = strtolower($label);
 		if (empty($label)) return false;
+
+		$event = new CommandEvent($sender, $label, $args);
+		$event->call();
+		if ($event->isCancelled()) {
+			return false;
+		}
 
 		if (!isset($this->commands[$label])) {
 			$sender->sendMessage(TranslationFactory::translate('command.unknown', [$label]));

@@ -24,10 +24,11 @@ declare(strict_types=1);
 
 namespace aquarelay\event;
 
+use aquarelay\plugin\Plugin;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Tests for HandlerList event dispatch and error isolation.
+ * Tests for HandlerList dispatch, priorities, cancellation, ownership, and error isolation.
  *
  * @author xRookieFight
  * @since 1.0.2
@@ -103,6 +104,141 @@ final class HandlerListTest extends TestCase
 		self::assertCount(1, $loggedExceptions);
 		self::assertSame('boom', $loggedExceptions[0]->getMessage());
 	}
+
+	public function testPriorityOrderAndDefaultUnannotatedListeners() : void
+	{
+		$order = [];
+		$listener = new class($order) implements Listener {
+			/** @param list<string> $order */
+			public function __construct(private array &$order) {}
+
+			#[EventHandler(priority: EventPriority::MONITOR)]
+			public function onMonitor(HandlerListTestEvent $event) : void
+			{
+				$this->order[] = 'MONITOR';
+			}
+
+			public function onDefaultNormal(HandlerListTestEvent $event) : void
+			{
+				$this->order[] = 'NORMAL_DEFAULT';
+			}
+
+			#[EventHandler(priority: EventPriority::HIGHEST)]
+			public function onHighest(HandlerListTestEvent $event) : void
+			{
+				$this->order[] = 'HIGHEST';
+			}
+
+			#[EventHandler(priority: EventPriority::LOW)]
+			public function onLow(HandlerListTestEvent $event) : void
+			{
+				$this->order[] = 'LOW';
+			}
+
+			#[EventHandler(priority: EventPriority::LOWEST)]
+			public function onLowest(HandlerListTestEvent $event) : void
+			{
+				$this->order[] = 'LOWEST';
+			}
+
+			#[EventHandler(priority: EventPriority::HIGH)]
+			public function onHigh(HandlerListTestEvent $event) : void
+			{
+				$this->order[] = 'HIGH';
+			}
+		};
+
+		HandlerList::register($listener);
+		HandlerList::callEvent(new HandlerListTestEvent());
+
+		self::assertSame(['LOWEST', 'LOW', 'NORMAL_DEFAULT', 'HIGH', 'HIGHEST', 'MONITOR'], $order);
+	}
+
+	public function testHandleCancelledReceivesCancelledEvents() : void
+	{
+		$seen = [];
+		$listener = new class($seen) implements Listener {
+			/** @param list<string> $seen */
+			public function __construct(private array &$seen) {}
+
+			#[EventHandler(priority: EventPriority::LOW)]
+			public function cancelIt(HandlerListCancellableEvent $event) : void
+			{
+				$this->seen[] = 'LOW';
+				$event->setCancelled(true);
+			}
+
+			public function skippedNormal(HandlerListCancellableEvent $event) : void
+			{
+				$this->seen[] = 'NORMAL_SKIPPED';
+			}
+
+			#[EventHandler(priority: EventPriority::MONITOR, handleCancelled: true)]
+			public function monitorCancelled(HandlerListCancellableEvent $event) : void
+			{
+				$this->seen[] = 'MONITOR:' . ($event->isCancelled() ? 'cancelled' : 'active');
+			}
+
+			/**
+			 * @priority HIGH
+			 * @handleCancelled
+			 */
+			public function docblockHandleCancelled(HandlerListCancellableEvent $event) : void
+			{
+				$this->seen[] = 'HIGH_DOCBLOCK';
+			}
+		};
+
+		HandlerList::register($listener);
+		$event = new HandlerListCancellableEvent();
+		HandlerList::callEvent($event);
+
+		self::assertSame(['LOW', 'HIGH_DOCBLOCK', 'MONITOR:cancelled'], $seen);
+	}
+
+	public function testHasHandlersAndUnregisterPerListenerAndPerPlugin() : void
+	{
+		self::assertFalse(HandlerList::hasHandlers(HandlerListTestEvent::class));
+
+		$pluginA = new class extends Plugin {};
+		$pluginB = new class extends Plugin {};
+
+		$calls = [];
+		$listenerA1 = new class($calls) implements Listener {
+			/** @param list<string> $calls */
+			public function __construct(private array &$calls) {}
+			public function onEvent(HandlerListTestEvent $event) : void { $this->calls[] = 'A1'; }
+		};
+		$listenerA2 = new class($calls) implements Listener {
+			/** @param list<string> $calls */
+			public function __construct(private array &$calls) {}
+			public function onEvent(HandlerListTestEvent $event) : void { $this->calls[] = 'A2'; }
+		};
+		$listenerB = new class($calls) implements Listener {
+			/** @param list<string> $calls */
+			public function __construct(private array &$calls) {}
+			public function onEvent(HandlerListTestEvent $event) : void { $this->calls[] = 'B'; }
+		};
+
+		HandlerList::register($listenerA1, $pluginA);
+		HandlerList::register($listenerA2, $pluginA);
+		HandlerList::register($listenerB, $pluginB);
+
+		self::assertTrue(HandlerList::hasHandlers(HandlerListTestEvent::class));
+
+		HandlerList::unregister($listenerA1);
+		HandlerList::callEvent(new HandlerListTestEvent());
+		self::assertSame(['A2', 'B'], $calls);
+
+		$calls = [];
+		HandlerList::unregisterPlugin($pluginA);
+		HandlerList::callEvent(new HandlerListTestEvent());
+		self::assertSame(['B'], $calls);
+		self::assertTrue(HandlerList::hasHandlers(HandlerListTestEvent::class));
+
+		HandlerList::unregisterPlugin($pluginB);
+		self::assertFalse(HandlerList::hasHandlers(HandlerListTestEvent::class));
+	}
 }
 
 /**
@@ -113,4 +249,15 @@ final class HandlerListTest extends TestCase
  */
 final class HandlerListTestEvent extends Event
 {
+}
+
+/**
+ * @internal
+ *
+ * @author xRookieFight
+ * @since 1.0.2
+ */
+final class HandlerListCancellableEvent extends Event implements Cancellable
+{
+	use CancellableTrait;
 }

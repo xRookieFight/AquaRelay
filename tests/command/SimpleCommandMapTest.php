@@ -26,17 +26,113 @@ namespace aquarelay\command;
 
 use aquarelay\command\builder\CommandBuilder;
 use aquarelay\command\sender\CommandSender;
+use aquarelay\event\default\command\CommandEvent;
+use aquarelay\event\HandlerList;
+use aquarelay\event\Listener;
 use aquarelay\ProxyServer;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Tests for SimpleCommandMap dispatch and error isolation.
+ * Tests for SimpleCommandMap dispatch, CommandEvent, and error isolation.
  *
  * @author xRookieFight
  * @since 1.0.2
  */
 final class SimpleCommandMapTest extends TestCase
 {
+	protected function setUp() : void
+	{
+		HandlerList::unregisterAll();
+	}
+
+	protected function tearDown() : void
+	{
+		HandlerList::unregisterAll();
+	}
+
+	private function makeSender(array &$messages) : CommandSender
+	{
+		$serverStub = $this->createStub(ProxyServer::class);
+		return new class($messages, $serverStub) implements CommandSender {
+			/** @param list<string> $messages */
+			public function __construct(
+				private array &$messages,
+				private ProxyServer $server
+			) {}
+
+			public function sendMessage(string $message) : void
+			{
+				$this->messages[] = $message;
+			}
+
+			public function getName() : string
+			{
+				return 'Tester';
+			}
+
+			public function getServer() : ProxyServer
+			{
+				return $this->server;
+			}
+
+			public function hasPermission(string $permission) : bool
+			{
+				return true;
+			}
+		};
+	}
+
+	public function testCommandEventFiredAndCancellable() : void
+	{
+		$command = new class extends Command {
+			public bool $executed = false;
+
+			public function getBuilder() : CommandBuilder
+			{
+				return new CommandBuilder('ping', 'Ping command');
+			}
+
+			public function execute(CommandSender $sender, string $label, array $args) : bool
+			{
+				$this->executed = true;
+				return true;
+			}
+		};
+
+		$map = new SimpleCommandMap();
+		$map->register($command);
+
+		$captured = null;
+		$cancel = true;
+		HandlerList::register(new class($captured, $cancel) implements Listener {
+			public function __construct(
+				private ?CommandEvent &$captured,
+				private bool &$cancel
+			) {}
+
+			public function onCommand(CommandEvent $event) : void
+			{
+				$this->captured = $event;
+				if ($this->cancel) {
+					$event->setCancelled(true);
+				}
+			}
+		});
+
+		$messages = [];
+		$sender = $this->makeSender($messages);
+
+		self::assertFalse($map->dispatch($sender, '/ping one two'));
+		self::assertFalse($command->executed);
+		self::assertInstanceOf(CommandEvent::class, $captured);
+		self::assertSame('ping', $captured->getCommand());
+		self::assertSame(['one', 'two'], $captured->getArgs());
+		self::assertSame($sender, $captured->getSender());
+
+		$cancel = false;
+		self::assertTrue($map->dispatch($sender, '/ping one two'));
+		self::assertTrue($command->executed);
+	}
 	public function testExceptionInCommandIsLoggedAndIsolated() : void
 	{
 		$loggedErrors = [];

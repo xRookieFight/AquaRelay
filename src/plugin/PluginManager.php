@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace aquarelay\plugin;
 
+use aquarelay\event\HandlerList;
 use aquarelay\plugin\loader\PluginLoaderInterface;
 use aquarelay\ProxyServer;
 use function class_exists;
@@ -128,6 +129,7 @@ class PluginManager
 			$plugin->onEnable();
 		} catch (\Throwable $e) {
 			$plugin->setEnabled(false);
+			$this->cleanupPluginResources($plugin);
 			throw new PluginException($e->getMessage(), 0, $e);
 		}
 		$this->server->getLogger()->info('Enabled plugin: ' . $plugin->getName());
@@ -143,8 +145,22 @@ class PluginManager
 		}
 
 		$plugin->setEnabled(false);
-		$plugin->onDisable();
+		try {
+			$plugin->onDisable();
+		} catch (\Throwable $e) {
+			$this->server->getLogger()->error('Failed to disable plugin ' . $plugin->getName() . ': ' . $e->getMessage());
+			$this->server->getLogger()->logException($e);
+		} finally {
+			$this->cleanupPluginResources($plugin);
+		}
 		$this->server->getLogger()->info('Disabled plugin: ' . $plugin->getName());
+	}
+
+	private function cleanupPluginResources(Plugin $plugin) : void
+	{
+		HandlerList::unregisterPlugin($plugin);
+		$this->server->getCommandMap()->unregisterPlugin($plugin);
+		$this->server->getScheduler()->cancelTasksByPlugin($plugin);
 	}
 
 	/**

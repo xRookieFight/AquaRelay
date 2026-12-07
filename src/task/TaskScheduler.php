@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace aquarelay\task;
 
+use aquarelay\plugin\Plugin;
 use aquarelay\ProxyServer;
 use function array_values;
 use function count;
@@ -32,6 +33,8 @@ class TaskScheduler
 {
 	/** @var Task[] */
 	private array $tasks = [];
+	/** @var array<int, Plugin> */
+	private array $taskOwners = [];
 	private int $taskIdCounter = 0;
 	private ?AsyncPool $asyncPool = null;
 
@@ -40,11 +43,14 @@ class TaskScheduler
 	 *
 	 * @return int Task ID
 	 */
-	public function scheduleTask(Task $task) : int
+	public function scheduleTask(Task $task, ?Plugin $owner = null) : int
 	{
 		$taskId = ++$this->taskIdCounter;
 		$task->setTaskId($taskId);
 		$this->tasks[$taskId] = $task;
+		if ($owner !== null) {
+			$this->taskOwners[$taskId] = $owner;
+		}
 
 		return $taskId;
 	}
@@ -101,7 +107,19 @@ class TaskScheduler
 	{
 		if (isset($this->tasks[$taskId])) {
 			$this->tasks[$taskId]->cancel();
-			unset($this->tasks[$taskId]);
+			unset($this->tasks[$taskId], $this->taskOwners[$taskId]);
+		}
+	}
+
+	/**
+	 * Cancel all tasks owned by the given plugin.
+	 */
+	public function cancelTasksByPlugin(Plugin $plugin) : void
+	{
+		foreach ($this->taskOwners as $taskId => $owner) {
+			if ($owner === $plugin) {
+				$this->cancelTask($taskId);
+			}
 		}
 	}
 
@@ -114,6 +132,7 @@ class TaskScheduler
 			$task->cancel();
 		}
 		$this->tasks = [];
+		$this->taskOwners = [];
 	}
 
 	/**
@@ -123,7 +142,7 @@ class TaskScheduler
 	{
 		foreach ($this->tasks as $taskId => $task) {
 			if ($task->isCancelled()) {
-				unset($this->tasks[$taskId]);
+				unset($this->tasks[$taskId], $this->taskOwners[$taskId]);
 
 				continue;
 			}
@@ -131,14 +150,14 @@ class TaskScheduler
 			try {
 				$task->onRun();
 				if ($task instanceof DelayedTask && $task->isReady()) {
-					unset($this->tasks[$taskId]);
+					unset($this->tasks[$taskId], $this->taskOwners[$taskId]);
 				}
 			} catch (\Throwable $e) {
 				$logger = ProxyServer::getInstance()?->getLogger();
 				if ($logger !== null) {
 					$logger->logException($e);
 				}
-				unset($this->tasks[$taskId]);
+				unset($this->tasks[$taskId], $this->taskOwners[$taskId]);
 			}
 		}
 
@@ -177,6 +196,22 @@ class TaskScheduler
 	public function getAllTasks() : array
 	{
 		return array_values($this->tasks);
+	}
+
+	/**
+	 * Get all pending tasks owned by the given plugin.
+	 *
+	 * @return Task[]
+	 */
+	public function getTasksByPlugin(Plugin $plugin) : array
+	{
+		$result = [];
+		foreach ($this->taskOwners as $taskId => $owner) {
+			if ($owner === $plugin && isset($this->tasks[$taskId])) {
+				$result[] = $this->tasks[$taskId];
+			}
+		}
+		return $result;
 	}
 
 	/**

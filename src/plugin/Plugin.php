@@ -24,10 +24,12 @@ declare(strict_types=1);
 
 namespace aquarelay\plugin;
 
+use aquarelay\command\Command;
 use aquarelay\config\Config;
 use aquarelay\event\HandlerList;
 use aquarelay\event\Listener;
 use aquarelay\ProxyServer;
+use aquarelay\task\PluginTaskScheduler;
 use aquarelay\task\TaskScheduler;
 use RuntimeException;
 use Symfony\Component\Filesystem\Path;
@@ -47,6 +49,7 @@ abstract class Plugin
 	private string $dataFolder;
 	private string $resourceFolder;
 	private ?Config $config = null;
+	private ?PluginTaskScheduler $scheduler = null;
 
 	public function onLoad() : void {}
 	public function onEnable() : void {}
@@ -99,7 +102,7 @@ abstract class Plugin
 
 	public function getScheduler() : TaskScheduler
 	{
-		return $this->server->getScheduler();
+		return $this->scheduler ??= new PluginTaskScheduler($this->server->getScheduler(), $this);
 	}
 
    public function setDataFolder(string $dataFolder) : void
@@ -155,7 +158,17 @@ abstract class Plugin
 
 	public function registerEvent(Listener $listener) : void
 	{
-		HandlerList::register($listener);
+		HandlerList::register($listener, $this);
+	}
+
+	public function unregisterEvent(Listener $listener) : void
+	{
+		HandlerList::unregister($listener);
+	}
+
+	public function registerCommand(Command $command) : bool
+	{
+		return $this->server->getCommandMap()->register($command, $this);
 	}
 
 	/**
