@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace aquarelay\event;
 
+use aquarelay\ProxyServer;
 use ReflectionClass;
 use ReflectionMethod;
 use function count;
@@ -36,6 +37,12 @@ class HandlerList {
 	 * Key = Event Class Name, Value = Array of closures to execute
 	 */
 	private static array $handlers = [];
+
+	private static ?\Logger $logger = null;
+
+	public static function setLogger(?\Logger $logger) : void {
+		self::$logger = $logger;
+	}
 
 	/**
 	 * Registers all public methods in a Listener class that accept an Event.
@@ -81,11 +88,19 @@ class HandlerList {
 		}
 
 		foreach (self::$handlers[$type] as $handler) {
-				if ($event instanceof Cancellable && $event->isCancelled()) {
+			if ($event instanceof Cancellable && $event->isCancelled()) {
 				return;
 			}
 
-			$handler($event);
+			try {
+				$handler($event);
+			} catch (\Throwable $e) {
+				$logger = self::$logger ?? ProxyServer::getInstance()?->getLogger();
+				if ($logger !== null) {
+					$logger->error("Unhandled exception handling event {$event->getEventName()}: " . $e->getMessage());
+					$logger->logException($e);
+				}
+			}
 		}
 	}
 

@@ -238,6 +238,9 @@ class Player implements CommandSender, PermissionHolder
 		}catch(FormValidationException $e){
 			$this->getServer()->getLogger()->critical("Failed to validate form " . get_class($this->forms[$formId]) . ": " . $e->getMessage());
 			$this->getServer()->getLogger()->logException($e);
+		}catch(\Throwable $e){
+			$this->getServer()->getLogger()->error("Unhandled exception in form " . get_class($this->forms[$formId]) . ": " . $e->getMessage());
+			$this->getServer()->getLogger()->logException($e);
 		}finally{
 			unset($this->forms[$formId]);
 		}

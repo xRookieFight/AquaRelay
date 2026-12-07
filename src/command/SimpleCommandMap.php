@@ -30,6 +30,7 @@ use aquarelay\command\default\ProxyStopCommand;
 use aquarelay\command\default\ProxyTransferCommand;
 use aquarelay\command\sender\CommandSender;
 use aquarelay\lang\TranslationFactory;
+use aquarelay\ProxyServer;
 use function array_shift;
 use function explode;
 use function str_starts_with;
@@ -42,7 +43,9 @@ class SimpleCommandMap implements CommandMap {
 	/** @var Command[] */
 	private array $commands = [];
 
-	public function __construct()
+	public function __construct(
+		private ?\Logger $logger = null
+	)
 	{
 		$this->registerDefaults();
 	}
@@ -100,7 +103,18 @@ class SimpleCommandMap implements CommandMap {
 			return false;
 		}
 
-		$command->execute($sender, $label, $args);
+		try {
+			$command->execute($sender, $label, $args);
+		} catch (\Throwable $e) {
+			$logger = $this->logger ?? ProxyServer::getInstance()?->getLogger();
+			if ($logger !== null) {
+				$logger->error("Unhandled exception executing command '/{$label}': " . $e->getMessage());
+				$logger->logException($e);
+			}
+			$sender->sendMessage(TranslationFactory::translate('command.error'));
+			return false;
+		}
+
 		return true;
 	}
 

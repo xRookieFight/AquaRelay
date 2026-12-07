@@ -30,7 +30,7 @@ class TranslationFactory
 {
 	public static function translate(string $key, array $args = []) : string
 	{
-		return ProxyServer::getInstance()->getLanguage()->translate($key, $args);
+		return ProxyServer::getInstance()?->getLanguage()->translate($key, $args) ?? $key;
 	}
 
 	public static function languageSelected(string $fullName, string $code) : string
