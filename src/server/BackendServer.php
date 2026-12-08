@@ -108,19 +108,13 @@ final readonly class BackendServer
 			return $this->probeTcp((float) $seconds);
 		}
 
-		$deadline = microtime(true) + $seconds;
-		if ($this->probeRakNet($deadline)) {
-			return true;
+		$start = microtime(true);
+		if ($this->transport === TransportType::RAKNET) {
+			return $this->probeRakNet($start + $seconds);
 		}
 
-		if ($this->transport === null) {
-			$remaining = $deadline - microtime(true);
-			if ($remaining > 0.05) {
-				return $this->probeTcp($remaining);
-			}
-		}
-
-		return false;
+		// a firewall can swallow the ping, so half of the time is left for NetherNet
+		return $this->probeRakNet($start + $seconds / 2) || $this->probeTcp($start + $seconds - microtime(true));
 	}
 
 	private function probeRakNet(float $deadline) : bool
