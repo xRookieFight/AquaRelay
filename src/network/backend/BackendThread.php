@@ -38,6 +38,7 @@ use function gc_disable;
 abstract class BackendThread extends Thread
 {
 	protected const SHUTDOWN_TIMEOUT = 2.0;
+	private const COMMAND_CHUNK_SIZE = 100;
 
 	private bool $finished = false;
 	private ?string $crashMessage = null;
@@ -70,18 +71,34 @@ abstract class BackendThread extends Thread
 		$this->wakeUp();
 	}
 
-	public function readEvent() : ?BackendMessage
+	/**
+	 * Takes up to $limit events off the queue.
+	 *
+	 * @return list<BackendMessage>
+	 */
+	public function readEvents(int $limit) : array
 	{
-		$event = $this->events->shift();
+		$events = [];
+		foreach ($this->events->chunk($limit) as $event) {
+			$events[] = BackendMessage::decode($event);
+		}
 
-		return $event !== null ? BackendMessage::decode($event) : null;
+		return $events;
 	}
 
-	protected function readCommand() : ?BackendMessage
+	/**
+	 * Reads until the queue is empty, including commands that arrive in the meantime.
+	 *
+	 * @return \Generator<int, BackendMessage, void, void>
+	 */
+	protected function readCommands() : \Generator
 	{
-		$command = $this->commands->shift();
-
-		return $command !== null ? BackendMessage::decode($command) : null;
+		// shift() gets slower the longer the queue is, chunk() doesn't
+		while (($commands = $this->commands->chunk(self::COMMAND_CHUNK_SIZE)) !== []) {
+			foreach ($commands as $command) {
+				yield BackendMessage::decode($command);
+			}
+		}
 	}
 
 	/**

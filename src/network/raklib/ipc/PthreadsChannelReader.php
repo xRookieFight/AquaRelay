@@ -26,13 +26,25 @@ namespace aquarelay\network\raklib\ipc;
 
 use pmmp\thread\ThreadSafeArray;
 use raklib\server\ipc\InterThreadChannelReader;
+use function array_pop;
+use function array_reverse;
 
 final class PthreadsChannelReader implements InterThreadChannelReader
 {
+	private const CHUNK_SIZE = 100;
+
+	/** @var string[] in reverse order */
+	private array $pending = [];
+
 	public function __construct(private ThreadSafeArray $buffer) {}
 
 	public function read() : ?string
 	{
-		return $this->buffer->shift();
+		if ($this->pending === []) {
+			// shift() gets slower the longer the queue is, chunk() doesn't
+			$this->pending = array_reverse($this->buffer->chunk(self::CHUNK_SIZE));
+		}
+
+		return array_pop($this->pending);
 	}
 }

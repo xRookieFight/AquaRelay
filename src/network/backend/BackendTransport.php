@@ -27,12 +27,15 @@ namespace aquarelay\network\backend;
 use pmmp\thread\Thread;
 use pocketmine\snooze\SleeperHandler;
 use pocketmine\snooze\SleeperHandlerEntry;
+use function count;
 
 /**
  * The main thread's side of a backend thread, which starts with the first connection.
  */
 final class BackendTransport
 {
+	private const MAX_EVENTS_PER_RUN = 100;
+
 	private readonly SleeperHandlerEntry $sleeperEntry;
 	private ?BackendThread $thread = null;
 	private bool $shuttingDown = false;
@@ -118,7 +121,9 @@ final class BackendTransport
 		// checked first, so that the last events of a dying thread still get through
 		$finished = $thread->isFinished();
 
-		while (($event = $thread->readEvent()) !== null) {
+		$events = $thread->readEvents(self::MAX_EVENTS_PER_RUN);
+
+		foreach ($events as $event) {
 			$connection = $this->connections[$event->connectionId] ?? null;
 			switch ($event->type) {
 				case BackendMessage::OPEN:
@@ -132,6 +137,13 @@ final class BackendTransport
 					$connection?->onClose($event->data);
 					break;
 			}
+		}
+
+		// busy backends must not keep us from reading what the players send, the rest has to wait for the next run
+		if (count($events) === self::MAX_EVENTS_PER_RUN) {
+			$this->sleeperEntry->createNotifier()->wakeupSleeper();
+
+			return;
 		}
 
 		if ($finished) {

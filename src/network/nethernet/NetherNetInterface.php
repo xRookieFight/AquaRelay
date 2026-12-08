@@ -36,6 +36,7 @@ use aquarelay\utils\MainLogger;
 use pmmp\thread\Thread as NativeThread;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\snooze\SleeperHandler;
+use pocketmine\snooze\SleeperHandlerEntry;
 use function implode;
 use function str_replace;
 
@@ -44,8 +45,11 @@ use function str_replace;
  */
 class NetherNetInterface implements ServerListener
 {
+	private const MAX_EVENTS_PER_RUN = 100;
+
 	private int $tickCounter = 0;
 
+	private readonly SleeperHandlerEntry $sleeperEntry;
 	private NetherNetServerThread $thread;
 	private NetherLibToUserThreadMessageReceiver $eventReceiver;
 	private UserToNetherLibThreadMessageSender $interface;
@@ -72,7 +76,8 @@ class NetherNetInterface implements ServerListener
 		private int $networkId,
 		SleeperHandler $sleeper
 	) {
-		$this->thread = new NetherNetServerThread($logger, $factory, $sleeper->addNotifier($this->processEvents(...)));
+		$this->sleeperEntry = $sleeper->addNotifier($this->processEvents(...));
+		$this->thread = new NetherNetServerThread($logger, $factory, $this->sleeperEntry);
 
 		$this->eventReceiver = new NetherLibToUserThreadMessageReceiver(
 			new PthreadsChannelReader($this->thread->getReadBuffer())
@@ -108,7 +113,14 @@ class NetherNetInterface implements ServerListener
 
 	private function processEvents() : void
 	{
-		while ($this->running && $this->eventReceiver->handle($this));
+		for ($i = 0; $this->running && $this->eventReceiver->handle($this); ++$i) {
+			// busy players must not keep us from reading what the backends send
+			if ($i >= self::MAX_EVENTS_PER_RUN) {
+				$this->sleeperEntry->createNotifier()->wakeupSleeper();
+
+				return;
+			}
+		}
 	}
 
 	public function tick() : void

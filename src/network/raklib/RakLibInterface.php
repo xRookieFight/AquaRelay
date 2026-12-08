@@ -34,6 +34,7 @@ use aquarelay\utils\MainLogger;
 use aquarelay\utils\Utils;
 use pmmp\thread\Thread as NativeThread;
 use pocketmine\snooze\SleeperHandler;
+use pocketmine\snooze\SleeperHandlerEntry;
 use raklib\generic\DisconnectReason;
 use raklib\protocol\EncapsulatedPacket;
 use raklib\protocol\PacketReliability;
@@ -52,8 +53,11 @@ class RakLibInterface implements ServerEventListener
 	public const MCPE_RAKNET_PACKET_ID_BYTE = 0xfe;
 	public const RAKNET_PROTOCOL_VERSION = 11;
 
+	private const MAX_EVENTS_PER_RUN = 100;
+
 	private int $tickCounter = 0;
 
+	private readonly SleeperHandlerEntry $sleeperEntry;
 	private RakLibServerThread $thread;
 	private RakLibToUserThreadMessageReceiver $eventReceiver;
 	private UserToRakLibThreadMessageSender $interface;
@@ -77,7 +81,8 @@ class RakLibInterface implements ServerEventListener
 	public function __construct(string $mainPath, MainLogger $logger, string $address, int $port, int $maxMtu, SleeperHandler $sleeper)
 	{
 		$this->rakServerId = random_int(0, 1000000);
-		$this->thread = new RakLibServerThread($mainPath, $logger, $address, $port, $maxMtu, self::RAKNET_PROTOCOL_VERSION, $this->rakServerId, $sleeper->addNotifier($this->processEvents(...)));
+		$this->sleeperEntry = $sleeper->addNotifier($this->processEvents(...));
+		$this->thread = new RakLibServerThread($mainPath, $logger, $address, $port, $maxMtu, self::RAKNET_PROTOCOL_VERSION, $this->rakServerId, $this->sleeperEntry);
 
 		$this->eventReceiver = new RakLibToUserThreadMessageReceiver(
 			new PthreadsChannelReader($this->thread->getReadBuffer())
@@ -107,7 +112,14 @@ class RakLibInterface implements ServerEventListener
 
 	private function processEvents() : void
 	{
-		while ($this->eventReceiver->handle($this));
+		for ($i = 0; $this->eventReceiver->handle($this); ++$i) {
+			// busy players must not keep us from reading what the backends send
+			if ($i >= self::MAX_EVENTS_PER_RUN) {
+				$this->sleeperEntry->createNotifier()->wakeupSleeper();
+
+				return;
+			}
+		}
 	}
 
 	public function tick() : void

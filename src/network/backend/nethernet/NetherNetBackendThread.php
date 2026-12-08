@@ -80,7 +80,7 @@ final class NetherNetBackendThread extends BackendThread
 
 		try {
 			for (;;) {
-				while (($command = $this->readCommand()) !== null) {
+				foreach ($this->readCommands() as $command) {
 					if ($command->type === BackendMessage::SHUTDOWN) {
 						return;
 					}

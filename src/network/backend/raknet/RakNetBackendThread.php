@@ -110,7 +110,7 @@ final class RakNetBackendThread extends BackendThread
 				// has to happen before reading, a command queued after that wakes us up again
 				$this->wakePending = false;
 
-				while (($command = $this->readCommand()) !== null) {
+				foreach ($this->readCommands() as $command) {
 					if ($command->type === BackendMessage::SHUTDOWN) {
 						$shutdownDeadline = microtime(true) + self::SHUTDOWN_TIMEOUT;
 						foreach ($clients as $client) {
