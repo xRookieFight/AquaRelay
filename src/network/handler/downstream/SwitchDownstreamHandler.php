@@ -29,7 +29,6 @@ use aquarelay\network\backend\BackendConnection;
 use aquarelay\network\protocol\PlayerRewriteUtils;
 use aquarelay\network\protocol\TransferCallback;
 use pocketmine\network\mcpe\protocol\DisconnectPacket;
-use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
 use pocketmine\network\mcpe\protocol\StartGamePacket;
 
 class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
@@ -134,10 +133,7 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 		$transferCallback = new TransferCallback($player, $targetDim, $connection);
 		$rewriteData->transferCallback = $transferCallback;
 
-		$chunkRadiusPacket = new RequestChunkRadiusPacket();
-		$chunkRadiusPacket->radius = 8;
-		$chunkRadiusPacket->maxRadius = 8;
-		$connection->sendGamePacket($chunkRadiusPacket);
+		$connection->sendGamePacket($player->createChunkRadiusPacket());
 
 		$useFastTransfer = $player->getServer()->getConfig()->getMiscSettings()->getFastTransfer();
 

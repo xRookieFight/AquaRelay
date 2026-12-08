@@ -48,6 +48,7 @@ use pocketmine\network\mcpe\protocol\ClientCacheStatusPacket;
 use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\DisconnectPacket;
 use pocketmine\network\mcpe\protocol\LoginPacket;
+use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
 use Ramsey\Uuid\UuidInterface;
 use function get_class;
 use function microtime;
@@ -74,6 +75,8 @@ class Player implements CommandSender, PermissionHolder
 	private RewriteData $rewriteData;
 	private FallbackTracker $fallbackTracker;
 	private bool $hasJoined = false;
+	private int $requestedChunkRadius = 8;
+	private int $requestedMaxChunkRadius = 8;
 
 	/** @var int[] */
 	private array $entities = [];
@@ -208,6 +211,29 @@ class Player implements CommandSender, PermissionHolder
 	public function getCacheStatusPacket() : ?ClientCacheStatusPacket
 	{
 		return $this->cacheStatusPacket;
+	}
+
+	public function setRequestedChunkRadius(int $radius, int $maxRadius = 0) : void
+	{
+		if ($radius > 0) {
+			$this->requestedChunkRadius = $radius;
+			$this->requestedMaxChunkRadius = $maxRadius > 0 ? $maxRadius : $radius;
+		}
+	}
+
+	public function getRequestedChunkRadius() : int
+	{
+		return $this->requestedChunkRadius;
+	}
+
+	public function getRequestedMaxChunkRadius() : int
+	{
+		return $this->requestedMaxChunkRadius;
+	}
+
+	public function createChunkRadiusPacket() : RequestChunkRadiusPacket
+	{
+		return RequestChunkRadiusPacket::create($this->requestedChunkRadius, $this->requestedMaxChunkRadius);
 	}
 
 	public function setHandler(AbstractDownstreamPacketHandler $handler) : void

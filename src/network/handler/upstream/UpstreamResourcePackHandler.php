@@ -48,7 +48,9 @@ class UpstreamResourcePackHandler extends AbstractUpstreamPacketHandler
 
 	public function handleRequestChunkRadius(RequestChunkRadiusPacket $packet) : bool
 	{
-		$this->session->getPlayer()?->sendToBackend($packet);
+		$player = $this->session->getPlayer();
+		$player?->setRequestedChunkRadius($packet->radius, $packet->maxRadius);
+		$player?->sendToBackend($packet);
 
 		return true;
 	}

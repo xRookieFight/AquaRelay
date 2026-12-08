@@ -37,7 +37,6 @@ use pocketmine\network\mcpe\protocol\PlayerListPacket;
 use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\RemoveActorPacket;
 use pocketmine\network\mcpe\protocol\RemoveObjectivePacket;
-use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
 use pocketmine\network\mcpe\protocol\SetDisplayObjectivePacket;
 use pocketmine\network\mcpe\protocol\SetLocalPlayerAsInitializedPacket;
 use pocketmine\network\mcpe\protocol\StartGamePacket;
@@ -62,12 +61,7 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 		$rewriteData->postTransferSpawnInitialized = true;
 
 		$downstream->sendGamePacket(SetLocalPlayerAsInitializedPacket::create($rewriteData->originalEntityId));
-
-		$chunkRadiusPacket = new RequestChunkRadiusPacket();
-		$chunkRadiusPacket->radius = 8;
-		$chunkRadiusPacket->maxRadius = 8;
-
-		$downstream->sendGamePacket($chunkRadiusPacket);
+		$downstream->sendGamePacket($player->createChunkRadiusPacket());
 	}
 
 	public function handleAvailableCommands(AvailableCommandsPacket $packet) : bool

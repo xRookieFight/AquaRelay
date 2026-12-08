@@ -29,6 +29,7 @@ use pocketmine\network\mcpe\protocol\ClientCacheStatusPacket;
 use pocketmine\network\mcpe\protocol\CommandRequestPacket;
 use pocketmine\network\mcpe\protocol\ModalFormResponsePacket;
 use pocketmine\network\mcpe\protocol\PlayerActionPacket;
+use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
 use pocketmine\network\mcpe\protocol\TextPacket;
 use pocketmine\network\mcpe\protocol\types\PlayerAction;
 use function array_shift;
@@ -123,6 +124,13 @@ class UpstreamInGameHandler extends AbstractUpstreamPacketHandler
 				return $rewriteData->transferCallback->onDimChangeSuccess();
 			}
 		}
+
+		return false;
+	}
+
+	public function handleRequestChunkRadius(RequestChunkRadiusPacket $packet) : bool
+	{
+		$this->session->getPlayer()?->setRequestedChunkRadius($packet->radius, $packet->maxRadius);
 
 		return false;
 	}

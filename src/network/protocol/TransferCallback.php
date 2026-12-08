@@ -30,7 +30,6 @@ use aquarelay\player\Player;
 use pocketmine\math\Vector3;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
-use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
 use pocketmine\network\mcpe\protocol\SetLocalPlayerAsInitializedPacket;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
 use function count;
@@ -201,15 +200,11 @@ class TransferCallback
 
 			$session->sendDataPacket(NetworkChunkPublisherUpdatePacket::create(
 				new BlockPosition((int) $spawnPos->x, (int) $spawnPos->y, (int) $spawnPos->z),
-				8 * 16,
+				$this->player->getRequestedChunkRadius() * 16,
 				[]
 			));
 
-			$chunkRadiusPacket = new RequestChunkRadiusPacket();
-			$chunkRadiusPacket->radius = 8;
-			$chunkRadiusPacket->maxRadius = 8;
-
-			$downstream->sendGamePacket($chunkRadiusPacket);
+			$downstream->sendGamePacket($this->player->createChunkRadiusPacket());
 		}, 10);
 
 		$session->getLogger()->debug('Transfer completed successfully');
