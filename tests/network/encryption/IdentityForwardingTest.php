@@ -29,6 +29,7 @@ use aquarelay\utils\LoginData;
 use PHPUnit\Framework\TestCase;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use Ramsey\Uuid\Uuid;
+use function json_decode;
 use function json_encode;
 use const JSON_THROW_ON_ERROR;
 
@@ -59,6 +60,20 @@ final class IdentityForwardingTest extends TestCase
 		self::assertSame('192.0.2.1', $claims['AquaRelay_IP']);
 		self::assertArrayNotHasKey('AquaRelay_Signature', $claims);
 		self::assertSame('kept', $claims['DeviceModel']);
+	}
+
+	public function testSelfSignedTokenIncludesXidClaim() : void
+	{
+		$jwt = JWTUtils::b64UrlEncode('{"alg":"ES384"}') . '.' . JWTUtils::b64UrlEncode('{}') . '.AA';
+		$loginData = new LoginData('Steve', Uuid::fromString(self::UUID), '', [], $jwt, ProtocolInfo::CURRENT_PROTOCOL, authenticated: false);
+
+		$packet = EncryptionUtils::createSelfSignedLoginPacket($loginData, ProtocolInfo::CURRENT_PROTOCOL, '192.0.2.1');
+		$authInfo = json_decode($packet->authInfoJson, true, 512, JSON_THROW_ON_ERROR);
+		[, $tokenClaims] = JWTUtils::parse($authInfo['Token']);
+
+		self::assertSame('', $tokenClaims['xid']);
+		self::assertSame('Steve', $tokenClaims['xname']);
+		self::assertSame(self::UUID, $tokenClaims['leguuid']);
 	}
 
 	/**

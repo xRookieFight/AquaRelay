@@ -232,7 +232,12 @@ final class EncryptionUtils
 			"cpk" => $publicKey,
 			"leguuid" => $loginData->uuid->toString(),
 			"xname" => $loginData->username,
+			"xid" => $loginData->xuid,
 			"mid" => $loginData->uuid->toString(),
+			"nid" => "",
+			"nname" => "",
+			"pid" => "",
+			"pname" => "",
 			"ap" => 0,
 		]);
 	}
