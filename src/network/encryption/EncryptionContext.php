@@ -26,7 +26,7 @@ namespace aquarelay\network\encryption;
 
 use Crypto\Cipher;
 use pmmp\encoding\LE;
-use function openssl_digest;
+use function hash;
 use function strlen;
 use function substr;
 
@@ -82,11 +82,7 @@ final class EncryptionContext
 
 	private function calculateChecksum(int $counter, string $payload) : string
 	{
-		$hash = openssl_digest(LE::packUnsignedLong($counter) . $payload . $this->key, self::CHECKSUM_ALGO, true);
-		if ($hash === false) {
-			throw new EncryptionException("Failed to compute packet checksum");
-		}
-
-		return substr($hash, 0, self::CHECKSUM_LENGTH);
+		// a lot faster than openssl_digest() since PHP 8.4, the OpenSSL of our PHP binaries has no assembly code
+		return substr(hash(self::CHECKSUM_ALGO, LE::packUnsignedLong($counter) . $payload . $this->key, true), 0, self::CHECKSUM_LENGTH);
 	}
 }
