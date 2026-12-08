@@ -31,6 +31,8 @@ use aquarelay\utils\MainLogger;
 use pocketmine\snooze\SleeperHandlerEntry;
 use function array_diff_key;
 use function array_intersect_key;
+use function array_map;
+use function count;
 use function microtime;
 use function socket_close;
 use function socket_select;
@@ -63,6 +65,8 @@ final class RakNetBackendThread extends BackendThread
 
 		/** @var array<int, RakNetBackendClient> $clients */
 		$clients = [];
+		/** @var array<int, \Socket> $sockets of all clients, emptied when there is a new one */
+		$sockets = [];
 		/** @var array<int, RakNetBackendClient> $polled clients select never told us about, it ignores sockets with a high number */
 		$polled = [];
 		$shutdownDeadline = null;
@@ -72,10 +76,11 @@ final class RakNetBackendThread extends BackendThread
 
 		try {
 			while ($shutdownDeadline === null || ($clients !== [] && microtime(true) < $shutdownDeadline)) {
-				$ready = ['wake' => $wakeSocket];
-				foreach ($clients as $id => $client) {
-					$ready[$id] = $client->getSocket();
+				if (count($sockets) !== count($clients)) {
+					$sockets = array_map(static fn(RakNetBackendClient $client) => $client->getSocket(), $clients);
 				}
+				$ready = $sockets;
+				$ready['wake'] = $wakeSocket;
 				$write = $except = null;
 				if (@socket_select($ready, $write, $except, 0, $wait) === false) {
 					$ready = [];
@@ -95,6 +100,7 @@ final class RakNetBackendThread extends BackendThread
 						$this->handleCommand($command, $clients, $emit);
 						if ($command->type !== BackendMessage::PACKET && isset($clients[$command->connectionId])) {
 							$polled[$command->connectionId] = $clients[$command->connectionId];
+							$sockets = [];
 						}
 					}
 				}
