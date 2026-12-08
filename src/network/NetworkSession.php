@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace aquarelay\network;
 
+use aquarelay\event\default\player\PlayerLoginEvent;
 use aquarelay\event\default\player\PlayerQuitEvent;
 use aquarelay\form\Form;
 use aquarelay\lang\TranslationFactory;
@@ -385,6 +386,16 @@ class NetworkSession
 
 	public function onClientLoginSuccess() : void
 	{
+		if ($this->player !== null) {
+			$event = new PlayerLoginEvent($this->player, TranslationFactory::translate('player.disconnect.default'));
+			$event->call();
+			if ($event->isCancelled()) {
+				$this->disconnect($event->getKickReason(), 'Cancelled by PlayerLoginEvent');
+
+				return;
+			}
+		}
+
 		$this->manager->markLoginReceived($this);
 		$this->getLogger()->debug('Login handled. Starting Resource Pack sequence...');
 

@@ -24,7 +24,6 @@ declare(strict_types=1);
 
 namespace aquarelay\network\handler\upstream;
 
-use aquarelay\event\default\player\PlayerLoginEvent;
 use aquarelay\event\default\player\PlayerPreLoginEvent;
 use aquarelay\lang\TranslationFactory;
 use aquarelay\network\auth\AuthKey;
@@ -187,14 +186,6 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 
 		$player = $this->session->getServer()->getPlayerManager()->createPlayer($this->session, $loginData, $packet);
 		$this->session->setPlayer($player);
-
-		$loginEvent = new PlayerLoginEvent($player, TranslationFactory::translate('player.disconnect.default'));
-		$loginEvent->call();
-		if ($loginEvent->isCancelled()) {
-			$this->session->disconnect($loginEvent->getKickReason(), 'Cancelled by PlayerLoginEvent');
-
-			return;
-		}
 
 		// NetherNet has an encrypted connection already
 		if (!$this->session->isNetherNet() && $this->session->getServer()->getConfig()->getNetworkSettings()->isEncryptionEnabled()) {

@@ -29,7 +29,7 @@ use aquarelay\event\CancellableTrait;
 use aquarelay\player\Player;
 
 /**
- * Called right after the Player instance is created and before encryption or resource pack negotiation starts.
+ * Called when the login is done, including the encryption handshake, and before the resource packs are sent.
  *
  * @author xRookieFight
  * @since 1.0.2
