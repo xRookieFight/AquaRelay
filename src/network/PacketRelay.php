@@ -103,6 +103,13 @@ final class PacketRelay
 			return ($modified && $decoded !== null) ? self::encode($decoded, $protocolId) : $buffer;
 		}
 
+		if ($needsRewrite && !$needsHandler && $decoded === null && $handler->shouldForwardUnhandled()) {
+			$rewritten = EntityIdRewriter::rewriteRaw($buffer, $id, $rewriteData);
+			if ($rewritten !== null) {
+				return $rewritten;
+			}
+		}
+
 		if ($decoded !== null) {
 			$packet = $decoded;
 		} else {
@@ -193,6 +200,13 @@ final class PacketRelay
 			}
 
 			return ($modified && $decoded !== null) ? self::encode($decoded, $protocolId) : $buffer;
+		}
+
+		if ($needsRewrite && !$needsHandler && $decoded === null && $handler->shouldForwardUnhandled()) {
+			$rewritten = EntityIdRewriter::rewriteRaw($buffer, $id, $rewriteData);
+			if ($rewritten !== null) {
+				return $rewritten;
+			}
 		}
 
 		$packet = $decoded ?? self::decode($buffer, $protocolId);

@@ -24,6 +24,9 @@ declare(strict_types=1);
 
 namespace aquarelay\network\protocol;
 
+use pmmp\encoding\ByteBufferReader;
+use pmmp\encoding\DataDecodeException;
+use pmmp\encoding\VarInt;
 use pocketmine\network\mcpe\protocol\ActorEventPacket;
 use pocketmine\network\mcpe\protocol\ActorPickRequestPacket;
 use pocketmine\network\mcpe\protocol\AddActorPacket;
@@ -100,6 +103,8 @@ use pocketmine\network\mcpe\protocol\UpdateBlockSyncedPacket;
 use pocketmine\network\mcpe\protocol\UpdateEquipPacket;
 use pocketmine\network\mcpe\protocol\UpdatePlayerGameTypePacket;
 use pocketmine\network\mcpe\protocol\UpdateTradePacket;
+use function str_contains;
+use function substr;
 
 /**
  * Rewrites the player's runtime and unique entity IDs in both directions by swapping client and backend IDs so another
@@ -174,6 +179,18 @@ final class EntityIdRewriter
 		UpdateTradePacket::NETWORK_ID => true,
 	];
 
+	/** @var array<int, true> packets that start with the runtime ID of an entity and have no other ID in them */
+	private const LEADING_RUNTIME_ID_PACKET_IDS = [
+		ActorEventPacket::NETWORK_ID => true,
+		MobArmorEquipmentPacket::NETWORK_ID => true,
+		MobEffectPacket::NETWORK_ID => true,
+		MobEquipmentPacket::NETWORK_ID => true,
+		MoveActorAbsolutePacket::NETWORK_ID => true,
+		MoveActorDeltaPacket::NETWORK_ID => true,
+		SetActorMotionPacket::NETWORK_ID => true,
+		UpdateAttributesPacket::NETWORK_ID => true,
+	];
+
 	/** @var array<int, true> */
 	private const UNIQUE_ID_METADATA_KEYS = [
 		EntityMetadataProperties::OWNER_EID => true,
@@ -211,6 +228,47 @@ final class EntityIdRewriter
 		}
 
 		return $id;
+	}
+
+	/**
+	 * Rewrites an encoded packet without decoding all of it, which is a lot cheaper for the packets that are sent all
+	 * the time. Returns null if the packet has to be decoded and go through rewrite().
+	 */
+	public static function rewriteRaw(string $buffer, int $packetId, RewriteData $rewriteData) : ?string
+	{
+		if (isset(self::LEADING_RUNTIME_ID_PACKET_IDS[$packetId])) {
+			return self::rewriteLeadingRuntimeId($buffer, $rewriteData);
+		}
+
+		// the only ID in there is the one of the vehicle, and most players don't have one
+		if (
+			$packetId === PlayerAuthInputPacket::NETWORK_ID
+			&& !str_contains($buffer, VarInt::packSignedLong($rewriteData->uniqueEntityId))
+			&& !str_contains($buffer, VarInt::packSignedLong($rewriteData->originalUniqueEntityId))
+		) {
+			return $buffer;
+		}
+
+		return null;
+	}
+
+	private static function rewriteLeadingRuntimeId(string $buffer, RewriteData $rewriteData) : ?string
+	{
+		try {
+			$in = new ByteBufferReader($buffer);
+			VarInt::readUnsignedInt($in);
+			$headerLength = $in->getOffset();
+			$id = VarInt::readUnsignedLong($in);
+		} catch (DataDecodeException) {
+			return null;
+		}
+
+		$swapped = self::swap($id, $rewriteData->entityId, $rewriteData->originalEntityId);
+		if ($swapped === $id) {
+			return $buffer;
+		}
+
+		return substr($buffer, 0, $headerLength) . VarInt::packUnsignedLong($swapped) . substr($buffer, $in->getOffset());
 	}
 
 	/**

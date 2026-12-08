@@ -28,7 +28,9 @@ use aquarelay\network\handler\downstream\AbstractDownstreamPacketHandler;
 use aquarelay\network\handler\upstream\AbstractUpstreamPacketHandler;
 use aquarelay\network\PacketRelay;
 use PHPUnit\Framework\TestCase;
+use pmmp\encoding\VarInt;
 use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\protocol\ActorEventPacket;
 use pocketmine\network\mcpe\protocol\AddActorPacket;
 use pocketmine\network\mcpe\protocol\AddItemActorPacket;
 use pocketmine\network\mcpe\protocol\AddPaintingPacket;
@@ -38,11 +40,18 @@ use pocketmine\network\mcpe\protocol\CommandRequestPacket;
 use pocketmine\network\mcpe\protocol\EmotePacket;
 use pocketmine\network\mcpe\protocol\InteractPacket;
 use pocketmine\network\mcpe\protocol\InventoryTransactionPacket;
+use pocketmine\network\mcpe\protocol\MobArmorEquipmentPacket;
+use pocketmine\network\mcpe\protocol\MobEffectPacket;
+use pocketmine\network\mcpe\protocol\MobEquipmentPacket;
+use pocketmine\network\mcpe\protocol\MoveActorAbsolutePacket;
+use pocketmine\network\mcpe\protocol\MoveActorDeltaPacket;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
+use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\RemoveActorPacket;
 use pocketmine\network\mcpe\protocol\SetActorDataPacket;
 use pocketmine\network\mcpe\protocol\SetActorLinkPacket;
+use pocketmine\network\mcpe\protocol\SetActorMotionPacket;
 use pocketmine\network\mcpe\protocol\SetScorePacket;
 use pocketmine\network\mcpe\protocol\TakeItemActorPacket;
 use pocketmine\network\mcpe\protocol\types\AbilitiesData;
@@ -61,6 +70,7 @@ use pocketmine\network\mcpe\protocol\types\PlayerPermissions;
 use pocketmine\network\mcpe\protocol\types\ScorePacketEntry;
 use pocketmine\network\mcpe\protocol\types\ScorePacketEntryAction;
 use pocketmine\network\mcpe\protocol\UpdateAbilitiesPacket;
+use pocketmine\network\mcpe\protocol\UpdateAttributesPacket;
 use Ramsey\Uuid\Uuid;
 
 /**
@@ -78,6 +88,68 @@ final class EntityIdRewriterTest extends TestCase
 		// Identity when equal or unset.
 		self::assertSame(5, EntityIdRewriter::swap(5, 5, 5));
 		self::assertSame(5, EntityIdRewriter::swap(5, 0, 5));
+	}
+
+	public function testRawRewriteMatchesDecodedRewriteOnEveryProtocol() : void
+	{
+		$rw = new RewriteData();
+		$rw->entityId = 1;
+		$rw->originalEntityId = 300000;
+		$rw->uniqueEntityId = 1;
+		$rw->originalUniqueEntityId = 300000;
+
+		foreach (ProtocolInfo::ACCEPTED_PROTOCOL as $protocol) {
+			foreach ([1, 300000, 77] as $id) {
+				$air = ItemStackWrapper::legacy(ItemStack::null());
+				$delta = new MoveActorDeltaPacket();
+				$delta->actorRuntimeId = $id;
+				$delta->xPos = 1.5;
+				$delta->yaw = 90.0;
+				$packets = [
+					$delta,
+					ActorEventPacket::create($id, 2, 0, null),
+					MobArmorEquipmentPacket::create($id, $air, $air, $air, $air, $air),
+					MobEffectPacket::add($id, false, 1, 0, true, 100, 5, false),
+					MobEquipmentPacket::create($id, $air, 0, 0, 0),
+					MoveActorAbsolutePacket::create($id, new Vector3(1, 2, 3), 0.0, 0.0, 0.0, 0),
+					SetActorMotionPacket::create($id, new Vector3(1, 2, 3), 5),
+					UpdateAttributesPacket::create($id, [], 5),
+				];
+				foreach ($packets as $packet) {
+					$packet->recipientSubId = 1;
+					$raw = PacketRelay::encode($packet, $protocol);
+					$decoded = PacketRelay::decode($raw, $protocol);
+					$expected = PacketRelay::encode(EntityIdRewriter::rewrite($decoded, $rw, $protocol) ?? $decoded, $protocol);
+
+					self::assertSame($expected, EntityIdRewriter::rewriteRaw($raw, $packet->pid(), $rw), $packet->getName() . " on $protocol");
+				}
+			}
+		}
+	}
+
+	public function testRawRewriteLeavesOtherPacketsToTheDecoder() : void
+	{
+		$rw = new RewriteData();
+		$rw->entityId = 1;
+		$rw->originalEntityId = 5;
+
+		self::assertNull(EntityIdRewriter::rewriteRaw(PacketRelay::encode(RemoveActorPacket::create(5), ProtocolInfo::CURRENT_PROTOCOL), RemoveActorPacket::NETWORK_ID, $rw));
+		// nothing after the header
+		self::assertNull(EntityIdRewriter::rewriteRaw(VarInt::packUnsignedInt(SetActorMotionPacket::NETWORK_ID), SetActorMotionPacket::NETWORK_ID, $rw));
+	}
+
+	public function testPlayerInputIsOnlyDecodedIfItCanContainThePlayer() : void
+	{
+		$rw = new RewriteData();
+		$rw->uniqueEntityId = -4294967295;
+		$rw->originalUniqueEntityId = -8589934591;
+
+		$id = PlayerAuthInputPacket::NETWORK_ID;
+		$header = VarInt::packUnsignedInt($id);
+
+		self::assertSame($header . 'input', EntityIdRewriter::rewriteRaw($header . 'input', $id, $rw));
+		self::assertNull(EntityIdRewriter::rewriteRaw($header . VarInt::packSignedLong(-4294967295), $id, $rw));
+		self::assertNull(EntityIdRewriter::rewriteRaw($header . VarInt::packSignedLong(-8589934591), $id, $rw));
 	}
 
 	public function testRuntimeAndUniqueIdsAreSwappedIndependently() : void
