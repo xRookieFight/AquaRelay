@@ -24,10 +24,14 @@ declare(strict_types=1);
 
 namespace aquarelay\network;
 
+use aquarelay\event\default\network\BackendPacketEvent;
+use aquarelay\event\default\network\ClientPacketEvent;
+use aquarelay\event\HandlerList;
 use aquarelay\network\handler\downstream\AbstractDownstreamPacketHandler;
 use aquarelay\network\handler\upstream\AbstractUpstreamPacketHandler;
 use aquarelay\network\protocol\EntityIdRewriter;
 use aquarelay\network\protocol\RewriteData;
+use aquarelay\server\BackendServer;
 use pmmp\encoding\ByteBufferReader;
 use pmmp\encoding\ByteBufferWriter;
 use pmmp\encoding\DataDecodeException;
@@ -60,28 +64,63 @@ final class PacketRelay
 	/**
 	 * Returns what has to be forwarded to the client, or null if there is nothing left to do.
 	 */
-	public static function toClient(string $buffer, AbstractDownstreamPacketHandler $handler, int $protocolId, ?RewriteData $rewriteData = null) : ?string
-	{
+	public static function toClient(
+		string $buffer,
+		AbstractDownstreamPacketHandler $handler,
+		int $protocolId,
+		?RewriteData $rewriteData = null,
+		?BackendServer $server = null
+	) : ?string {
 		$id = self::readId($buffer);
+		$decoded = null;
+		$modified = false;
+
+		if ($server !== null && HandlerList::hasHandlers(BackendPacketEvent::class)) {
+			$event = new BackendPacketEvent($handler->getPlayer(), $server, $id, $buffer, $protocolId);
+			$event->call();
+			if ($event->isCancelled()) {
+				return null;
+			}
+			if ($event->isPacketModified()) {
+				$decoded = $event->getDecodedPacket();
+				if ($decoded !== null) {
+					$id = $decoded::NETWORK_ID;
+					$modified = true;
+				}
+			} elseif ($event->isRawBufferModified()) {
+				$buffer = $event->getRawBuffer();
+				$id = self::readId($buffer);
+			} else {
+				$decoded = $event->getDecodedPacket();
+			}
+		}
+
 		$needsHandler = isset(self::getHandledIds($handler)[$id]);
 		$needsRewrite = $rewriteData !== null && $rewriteData->needsRewrite() && EntityIdRewriter::canRewrite($id);
 
 		if (!$needsHandler && !$needsRewrite) {
-			return $handler->shouldForwardUnhandled() ? $buffer : null;
-		}
-
-		try {
-			$packet = self::decode($buffer, $protocolId);
-		} catch (PacketDecodeException $e) {
 			if (!$handler->shouldForwardUnhandled()) {
-				throw $e;
+				return null;
 			}
-			$handler->getPlayer()->getNetworkSession()->getLogger()->debug('Could not decode backend packet, forwarding raw: ' . $e->getMessage());
 
-			return $buffer;
+			return ($modified && $decoded !== null) ? self::encode($decoded, $protocolId) : $buffer;
 		}
 
-		$modified = false;
+		if ($decoded !== null) {
+			$packet = $decoded;
+		} else {
+			try {
+				$packet = self::decode($buffer, $protocolId);
+			} catch (PacketDecodeException $e) {
+				if (!$handler->shouldForwardUnhandled()) {
+					throw $e;
+				}
+				$handler->getPlayer()->getNetworkSession()->getLogger()->debug('Could not decode backend packet, forwarding raw: ' . $e->getMessage());
+
+				return $buffer;
+			}
+		}
+
 		if ($needsRewrite) {
 			$rewritten = EntityIdRewriter::rewrite($packet, $rewriteData, $protocolId);
 			if ($rewritten !== null) {
@@ -106,22 +145,60 @@ final class PacketRelay
 	 *
 	 * @throws PacketDecodeException if the client sent garbage
 	 */
-	public static function toBackend(string $buffer, AbstractUpstreamPacketHandler $handler, int $protocolId, ?RewriteData $rewriteData = null) : ?string
-	{
+	public static function toBackend(
+		string $buffer,
+		AbstractUpstreamPacketHandler $handler,
+		int $protocolId,
+		?RewriteData $rewriteData = null,
+		?NetworkSession $session = null
+	) : ?string {
 		$id = self::readId($buffer);
 		// clients have no business sending packets only a server may send, such as a transfer
 		if (!self::isServerbound($id)) {
 			return null;
 		}
 
+		$decoded = null;
+		$modified = false;
+
+		if ($session !== null && HandlerList::hasHandlers(ClientPacketEvent::class)) {
+			$event = new ClientPacketEvent($session, $id, $buffer, $protocolId);
+			$event->call();
+			if ($event->isCancelled()) {
+				return null;
+			}
+			if ($event->isPacketModified()) {
+				$decoded = $event->getDecodedPacket();
+				if ($decoded !== null) {
+					$id = $decoded::NETWORK_ID;
+					if (!self::isServerbound($id)) {
+						return null;
+					}
+					$modified = true;
+				}
+			} elseif ($event->isRawBufferModified()) {
+				$buffer = $event->getRawBuffer();
+				$id = self::readId($buffer);
+				if (!self::isServerbound($id)) {
+					return null;
+				}
+			} else {
+				$decoded = $event->getDecodedPacket();
+			}
+		}
+
 		$needsHandler = isset(self::getHandledIds($handler)[$id]);
 		$needsRewrite = $rewriteData !== null && $rewriteData->needsRewrite() && EntityIdRewriter::canRewrite($id);
 
 		if (!$needsHandler && !$needsRewrite) {
-			return $handler->shouldForwardUnhandled() ? $buffer : null;
+			if (!$handler->shouldForwardUnhandled()) {
+				return null;
+			}
+
+			return ($modified && $decoded !== null) ? self::encode($decoded, $protocolId) : $buffer;
 		}
 
-		$packet = self::decode($buffer, $protocolId);
+		$packet = $decoded ?? self::decode($buffer, $protocolId);
 		if ($needsHandler && $packet->handle($handler)) {
 			return null;
 		}
@@ -133,11 +210,12 @@ final class PacketRelay
 		if ($needsRewrite) {
 			$rewritten = EntityIdRewriter::rewrite($packet, $rewriteData, $protocolId);
 			if ($rewritten !== null) {
-				return self::encode($rewritten, $protocolId);
+				$packet = $rewritten;
+				$modified = true;
 			}
 		}
 
-		return $buffer;
+		return $modified ? self::encode($packet, $protocolId) : $buffer;
 	}
 
 	/**

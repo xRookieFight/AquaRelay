@@ -25,6 +25,9 @@ declare(strict_types=1);
 namespace aquarelay\player;
 
 use aquarelay\command\sender\CommandSender;
+use aquarelay\event\default\player\PlayerBackendDisconnectEvent;
+use aquarelay\event\default\player\PlayerServerTransferEvent;
+use aquarelay\event\default\player\PlayerTransferredEvent;
 use aquarelay\form\Form;
 use aquarelay\form\FormValidationException;
 use aquarelay\lang\TranslationFactory;
@@ -66,6 +69,7 @@ class Player implements CommandSender, PermissionHolder
 	private int $pendingAttemptsMade = 0;
 	private ?BackendServer $pendingTargetServer = null;
 	private ?BackendServer $backendServer = null;
+	private ?BackendServer $previousBackendServer = null;
 	private ?AbstractDownstreamPacketHandler $handler = null;
 	protected int $formIdCounter = 0;
 	private ?ClientCacheStatusPacket $cacheStatusPacket = null;
@@ -376,6 +380,7 @@ class Player implements CommandSender, PermissionHolder
 			$this->pendingAttemptsMade = 0;
 			$this->pendingIsTransfer = false;
 		}
+		$this->previousBackendServer = $this->backendServer;
 		$this->backendServer = $connection->getServer();
 		$this->fallbackTracker->clear($connection->getServer()->getName());
 
@@ -385,10 +390,17 @@ class Player implements CommandSender, PermissionHolder
 	}
 
 	/**
-	 * Resumes any pending backend connection that had to wait for a dimension change to finish.
+	 * Fires the transferred event and resumes any pending backend connection waiting for the dimension change.
 	 */
 	public function onTransferCompleted() : void
 	{
+		if ($this->backendServer !== null) {
+			$from = $this->previousBackendServer;
+			$this->previousBackendServer = null;
+			$event = new PlayerTransferredEvent($this, $from, $this->backendServer);
+			$event->call();
+		}
+
 		if ($this->pendingConnection !== null && !$this->pendingConnection->isClosed()) {
 			$this->pendingConnection->resume();
 		}
@@ -419,16 +431,33 @@ class Player implements CommandSender, PermissionHolder
 			return;
 		}
 
-		if ($this->backendServer?->getName() === $server->getName() && $this->downstreamConnection !== null && $this->pendingTargetServer === null) {
+		$event = new PlayerServerTransferEvent(
+			$this,
+			$this->downstreamConnection !== null ? $this->backendServer : null,
+			$server,
+			TranslationFactory::translate('player.disconnect.default')
+		);
+		$event->call();
+		if ($event->isCancelled()) {
+			if ($this->downstreamConnection === null) {
+				$this->disconnect($event->getCancelReason(), 'Initial transfer cancelled by plugin');
+			}
+
 			return;
 		}
 
-		if ($this->pendingTargetServer?->getName() === $server->getName()) {
+		$target = $event->getTargetServer();
+
+		if ($this->backendServer?->getName() === $target->getName() && $this->downstreamConnection !== null && $this->pendingTargetServer === null) {
 			return;
 		}
 
-		$this->fallbackTracker->clear($server->getName());
-		$this->startBackendConnection($server, $this->downstreamConnection !== null);
+		if ($this->pendingTargetServer?->getName() === $target->getName()) {
+			return;
+		}
+
+		$this->fallbackTracker->clear($target->getName());
+		$this->startBackendConnection($target, $this->downstreamConnection !== null);
 	}
 
 	/**
@@ -451,15 +480,34 @@ class Player implements CommandSender, PermissionHolder
 		$failedServer = $failed ?? $this->backendServer;
 		$excluded = $this->fallbackTracker->getExcluded(microtime(true));
 
+		$fallback = null;
 		try {
 			$fallback = $this->proxyServer->getServerManager()->selectFallback($failedServer, $excluded);
 		} catch (ServerException) {
+		}
+
+		$disconnectMessage = $failedServer !== null
+			? TranslationFactory::translate('proxy.backend.disconnected', [$failedServer->getName()])
+			: TranslationFactory::translate('proxy.backend.unavailable');
+
+		if ($failedServer !== null) {
+			$event = new PlayerBackendDisconnectEvent(
+				$this,
+				$failedServer,
+				$reason ?? 'Connection lost',
+				false,
+				$fallback,
+				$disconnectMessage
+			);
+			$event->call();
+			$fallback = $event->getFallbackServer();
+			$disconnectMessage = $event->getDisconnectMessage();
+		}
+
+		if ($fallback === null) {
 			$failedName = $failedServer?->getName() ?? 'backend';
 			$this->upstreamSession->getLogger()->warning("Backend '$failedName' unavailable and no fallback server left, disconnecting");
-			$message = $failedServer !== null
-				? TranslationFactory::translate('proxy.backend.disconnected', [$failedServer->getName()])
-				: TranslationFactory::translate('proxy.backend.unavailable');
-			$this->disconnect($message, $reason ?? 'No fallback server available');
+			$this->disconnect($disconnectMessage, $reason ?? 'No fallback server available');
 
 			return;
 		}
@@ -515,8 +563,19 @@ class Player implements CommandSender, PermissionHolder
 			$this->rewriteData->transferCallback = null;
 		}
 
-		$this->upstreamSession->getLogger()->info("Kicked by backend '{$server->getName()}': $kickReason");
-		$this->disconnect($kickReason, "Kicked by {$server->getName()}: $kickReason");
+		$event = new PlayerBackendDisconnectEvent($this, $server, $kickReason, true, null, $kickReason);
+		$event->call();
+
+		$fallback = $event->getFallbackServer();
+		if ($fallback !== null) {
+			$this->startBackendConnection($fallback, false);
+
+			return;
+		}
+
+		$disconnectMessage = $event->getDisconnectMessage();
+		$this->upstreamSession->getLogger()->info("Kicked by backend '{$server->getName()}': $disconnectMessage");
+		$this->disconnect($disconnectMessage, "Kicked by {$server->getName()}: $disconnectMessage");
 	}
 
 	public function onBackendLoginRejected(BackendConnection $connection, int $playStatus) : void

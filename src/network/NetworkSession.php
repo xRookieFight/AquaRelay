@@ -508,7 +508,7 @@ class NetworkSession
 			return;
 		}
 
-		$forward = PacketRelay::toBackend($buffer, $handler, $this->getProtocolId(), $this->player?->getRewriteData());
+		$forward = PacketRelay::toBackend($buffer, $handler, $this->getProtocolId(), $this->player?->getRewriteData(), $this);
 
 		// the handler is gone if it rejected the player
 		if ($forward !== null && $this->handler !== null) {
