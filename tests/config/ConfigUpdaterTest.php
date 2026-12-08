@@ -41,9 +41,6 @@ use const DIRECTORY_SEPARATOR;
 
 /**
  * Tests for ConfigUpdater migration, backups, map preservation, and ProxyConfig reload.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class ConfigUpdaterTest extends TestCase
 {

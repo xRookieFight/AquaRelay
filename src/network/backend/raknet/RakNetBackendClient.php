@@ -54,9 +54,6 @@ use const SOCKET_ECONNREFUSED;
 /**
  * One RakNet connection to a backend. Requests are repeated with smaller and smaller MTUs until the backend answers,
  * packets get lost and some networks drop the big ones silently.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class RakNetBackendClient
 {

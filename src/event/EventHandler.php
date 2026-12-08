@@ -28,9 +28,6 @@ use Attribute;
 
 /**
  * Configures priority and cancelled event handling on a listener method.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 #[Attribute(Attribute::TARGET_METHOD)]
 final readonly class EventHandler

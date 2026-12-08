@@ -43,9 +43,6 @@ namespace aquarelay\plugin {
 
 	/**
 	 * Tests for PluginLoader compatibility and PluginManager lifecycle ordering.
-	 *
-	 * @author xRookieFight
-	 * @since 1.0.2
 	 */
 	final class PluginLoaderAndManagerTest extends TestCase
 	{
@@ -293,9 +290,6 @@ namespace aquarelay\plugin {
 
 	/**
 	 * @internal
-	 *
-	 * @author xRookieFight
-	 * @since 1.0.2
 	 */
 	final class PluginTestLogger extends MainLogger
 	{
@@ -336,9 +330,6 @@ namespace TestPlugins {
 
 	/**
 	 * @internal
-	 *
-	 * @author xRookieFight
-	 * @since 1.0.2
 	 */
 	final class RecordingPlugin extends Plugin
 	{
@@ -358,9 +349,6 @@ namespace TestPlugins {
 
 	/**
 	 * @internal
-	 *
-	 * @author xRookieFight
-	 * @since 1.0.2
 	 */
 	final class ThrowingEnablePlugin extends Plugin
 	{

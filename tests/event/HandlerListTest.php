@@ -29,9 +29,6 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Tests for HandlerList dispatch, priorities, cancellation, ownership, and error isolation.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class HandlerListTest extends TestCase
 {
@@ -243,9 +240,6 @@ final class HandlerListTest extends TestCase
 
 /**
  * @internal
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class HandlerListTestEvent extends Event
 {
@@ -253,9 +247,6 @@ final class HandlerListTestEvent extends Event
 
 /**
  * @internal
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class HandlerListCancellableEvent extends Event implements Cancellable
 {

@@ -30,9 +30,6 @@ use aquarelay\network\backend\BackendMessage;
 
 /**
  * Tells the main thread what happens on the NetherNet sessions, under the connection IDs it knows.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class NetherNetBackendListener implements ServerListener
 {

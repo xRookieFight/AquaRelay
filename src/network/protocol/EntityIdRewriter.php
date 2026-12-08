@@ -104,9 +104,6 @@ use pocketmine\network\mcpe\protocol\UpdateTradePacket;
 /**
  * Rewrites the player's runtime and unique entity IDs in both directions by swapping client and backend IDs so another
  * entity on the new backend using the client's ID never collides with the local player.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class EntityIdRewriter
 {

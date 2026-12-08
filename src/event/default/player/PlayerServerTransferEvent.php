@@ -31,9 +31,6 @@ use aquarelay\server\BackendServer;
 
 /**
  * Called before a player begins connecting to a backend server, allowing plugins to cancel or redirect the target.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class PlayerServerTransferEvent extends PlayerEvent implements Cancellable
 {

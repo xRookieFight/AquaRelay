@@ -38,9 +38,6 @@ use function microtime;
 /**
  * Keeps the signing keys of the Minecraft authorization service. They are downloaded on startup and again when a
  * player shows up with a key we don't know, since the service replaces them from time to time.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class AuthKeyStore
 {

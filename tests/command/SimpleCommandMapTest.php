@@ -34,9 +34,6 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Tests for SimpleCommandMap dispatch, CommandEvent, and error isolation.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class SimpleCommandMapTest extends TestCase
 {

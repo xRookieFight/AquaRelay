@@ -30,9 +30,6 @@ use pocketmine\snooze\SleeperHandlerEntry;
 
 /**
  * Tests for BackendTransport configuration flags.
- *
- * @author xRookieFight
- * @since 1.1.0
  */
 final class BackendTransportTest extends TestCase
 {

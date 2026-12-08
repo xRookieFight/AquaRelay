@@ -30,9 +30,6 @@ use function array_map;
 
 /**
  * Tests for ServerManager registration, groups, strategies, and fallback selection.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class ServerManagerTest extends TestCase
 {

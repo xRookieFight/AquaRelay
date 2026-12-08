@@ -28,9 +28,6 @@ use function array_values;
 
 /**
  * Describes one typed parameter in a command overload.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final readonly class CommandParam
 {

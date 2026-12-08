@@ -29,9 +29,6 @@ use function array_search;
 
 /**
  * Tests for PluginDependencyResolver ordering and error handling.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class PluginDependencyResolverTest extends TestCase
 {

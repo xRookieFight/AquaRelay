@@ -34,9 +34,6 @@ use function gc_disable;
 
 /**
  * Holds the connections to all backends of one transport. The main thread talks to it with BackendMessage.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 abstract class BackendThread extends Thread
 {

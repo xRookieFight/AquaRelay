@@ -47,9 +47,6 @@ use function str_starts_with;
 /**
  * Passes packets through a handler. Decoding is expensive, so only packets somebody is interested in get decoded, all
  * the others are forwarded the way they came.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class PacketRelay
 {

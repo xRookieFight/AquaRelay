@@ -26,9 +26,6 @@ namespace aquarelay\event\default\network;
 
 /**
  * Called when a valid serverbound packet arrives from a client. Only dispatched when listeners are registered.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class ClientPacketEvent extends PacketEvent
 {

@@ -41,9 +41,6 @@ use const PHP_OS_FAMILY;
 
 /**
  * Downloads the current signing keys of the Minecraft authorization service once, then ends.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class AuthKeyFetchThread extends Thread
 {

@@ -28,9 +28,6 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Tests for FallbackTracker exclusion windows and BackendMessage serialization.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class FallbackTrackerTest extends TestCase
 {

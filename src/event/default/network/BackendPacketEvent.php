@@ -29,9 +29,6 @@ use aquarelay\server\BackendServer;
 
 /**
  * Called when a packet arrives from a backend server. Only dispatched when listeners are registered.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class BackendPacketEvent extends PacketEvent
 {

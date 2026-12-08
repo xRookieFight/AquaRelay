@@ -33,9 +33,6 @@ use function unpack;
 
 /**
  * What the main thread and a backend thread tell each other about one connection.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final readonly class BackendMessage
 {

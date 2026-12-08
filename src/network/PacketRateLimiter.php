@@ -29,9 +29,6 @@ use function min;
 /**
  * Limits the average number of packets per second. A client that lagged sends everything at once afterwards, so
  * a few seconds worth of packets may come in a single burst.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class PacketRateLimiter
 {

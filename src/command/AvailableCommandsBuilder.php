@@ -48,9 +48,6 @@ use function ucfirst;
 
 /**
  * Builds and injects proxy command definitions and auto completion data into AvailableCommandsPacket.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class AvailableCommandsBuilder
 {

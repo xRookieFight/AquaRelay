@@ -28,9 +28,6 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Tests for DisconnectClassifier shutdown versus kick discrimination.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class DisconnectClassifierTest extends TestCase
 {

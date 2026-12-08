@@ -42,10 +42,6 @@ use const AF_INET;
 use const SOCK_DGRAM;
 use const SOL_UDP;
 
-/**
- * @author xRookieFight
- * @since 1.0.2
- */
 final class RakNetBackendThread extends BackendThread
 {
 	private const UPDATE_INTERVAL = 0.01;

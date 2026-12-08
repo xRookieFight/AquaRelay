@@ -28,9 +28,6 @@ use function array_keys;
 
 /**
  * Tracks recently failed backend servers for one player so fallback selection skips them during a cooldown window.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class FallbackTracker
 {

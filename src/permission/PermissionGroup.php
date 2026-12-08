@@ -30,9 +30,6 @@ use function strtolower;
 
 /**
  * Defines a permission group with its own permission nodes and inherited parent groups.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final readonly class PermissionGroup
 {

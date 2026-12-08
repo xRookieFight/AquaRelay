@@ -29,9 +29,6 @@ use function count;
 
 /**
  * Plugin scoped view of the shared TaskScheduler that tags tasks with their owning plugin.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class PluginTaskScheduler extends TaskScheduler
 {

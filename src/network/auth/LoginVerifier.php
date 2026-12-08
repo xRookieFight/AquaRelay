@@ -43,9 +43,6 @@ use function time;
 /**
  * Checks the signatures of a login. Every method also checks that the client data was signed with the key of the
  * player, because the skin and device info come from there.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class LoginVerifier
 {

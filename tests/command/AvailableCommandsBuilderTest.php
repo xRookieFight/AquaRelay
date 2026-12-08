@@ -39,9 +39,6 @@ use function count;
 
 /**
  * Tests for AvailableCommandsBuilder typed parameter encoding and alias deduplication.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class AvailableCommandsBuilderTest extends TestCase
 {

@@ -42,9 +42,6 @@ use function substr;
 
 /**
  * The reliable part of a RakNet connection to a backend, it starts once both sides agreed on an MTU.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class RakNetBackendSession extends Session
 {

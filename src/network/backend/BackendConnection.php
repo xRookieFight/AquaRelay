@@ -59,9 +59,6 @@ use function strlen;
 /**
  * The game side of a backend connection: login, compression, encryption and batches. It is the same on every transport,
  * so payloads come in and go out here without any transport framing.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class BackendConnection implements BackendClient
 {

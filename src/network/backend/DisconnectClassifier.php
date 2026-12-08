@@ -32,9 +32,6 @@ use function trim;
 
 /**
  * Distinguishes a backend shutdown or restart from an intentional player kick such as /kick or a ban.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class DisconnectClassifier
 {

@@ -28,9 +28,6 @@ use function max;
 
 /**
  * Decides whether a failed backend connection attempt should be retried and how long each attempt may take.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final readonly class RetryPolicy
 {

@@ -30,9 +30,6 @@ use pocketmine\snooze\SleeperHandlerEntry;
 
 /**
  * The main thread's side of a backend thread, which starts with the first connection.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class BackendTransport
 {

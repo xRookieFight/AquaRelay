@@ -37,9 +37,6 @@ use Symfony\Component\Yaml\Yaml;
 
 /**
  * Tests for PermissionManager groups, inheritance, negation, XUIDs, and attachments.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class PermissionManagerTest extends TestCase
 {

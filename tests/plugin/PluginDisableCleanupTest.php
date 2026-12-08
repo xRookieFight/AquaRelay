@@ -38,9 +38,6 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Tests that disabling a plugin removes its listeners, commands, and scheduled tasks.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class PluginDisableCleanupTest extends TestCase
 {
@@ -140,9 +137,6 @@ final class PluginDisableCleanupTest extends TestCase
 
 /**
  * @internal
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class CleanupDummyEvent extends Event
 {
@@ -150,9 +144,6 @@ final class CleanupDummyEvent extends Event
 
 /**
  * @internal
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class CleanupTestLogger extends MainLogger
 {

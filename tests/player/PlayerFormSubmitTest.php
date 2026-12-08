@@ -32,9 +32,6 @@ use ReflectionClass;
 
 /**
  * Tests for Player::onFormSubmit error isolation.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class PlayerFormSubmitTest extends TestCase
 {
@@ -78,9 +75,6 @@ final class PlayerFormSubmitTest extends TestCase
 
 /**
  * @internal
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class CapturingMainLogger extends MainLogger
 {

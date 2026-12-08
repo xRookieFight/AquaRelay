@@ -30,9 +30,6 @@ use function usleep;
 
 /**
  * Tests for TaskScheduler one shot, delayed, repeating tasks and AsyncPool worker execution.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class TaskSchedulerAndAsyncPoolTest extends TestCase
 {
@@ -148,9 +145,6 @@ final class TaskSchedulerAndAsyncPoolTest extends TestCase
 
 /**
  * @internal
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class SampleAsyncTask extends AsyncTask
 {

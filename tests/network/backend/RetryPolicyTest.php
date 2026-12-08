@@ -28,9 +28,6 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Tests for RetryPolicy attempt bounds, skip flag, and timeout conversions.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class RetryPolicyTest extends TestCase
 {

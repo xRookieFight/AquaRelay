@@ -33,10 +33,6 @@ use function json_decode;
 use function json_encode;
 use const JSON_THROW_ON_ERROR;
 
-/**
- * @author xRookieFight
- * @since 1.0.2
- */
 final class IdentityForwardingTest extends TestCase
 {
 	private const UUID = '7d3a1f3e-6c1b-4d0f-9a55-0c8f1f3f2a11';

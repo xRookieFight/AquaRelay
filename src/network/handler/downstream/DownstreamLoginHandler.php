@@ -36,9 +36,6 @@ use pocketmine\network\mcpe\protocol\StartGamePacket;
 
 /**
  * Handles the backend login and resource pack handshake until StartGame arrives, for both initial joins and switches.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class DownstreamLoginHandler extends AbstractDownstreamPacketHandler
 {

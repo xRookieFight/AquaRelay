@@ -30,9 +30,6 @@ use aquarelay\player\Player;
 
 /**
  * Called when the login is done, including the encryption handshake, and before the resource packs are sent.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class PlayerLoginEvent extends PlayerEvent implements Cancellable
 {

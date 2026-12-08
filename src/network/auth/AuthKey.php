@@ -26,9 +26,6 @@ namespace aquarelay\network\auth;
 
 /**
  * A key the Minecraft authorization service signs player tokens with.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final readonly class AuthKey
 {

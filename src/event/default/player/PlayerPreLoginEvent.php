@@ -33,9 +33,6 @@ use Ramsey\Uuid\UuidInterface;
 
 /**
  * Called after a client's login identity is verified and before the Player instance is created.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class PlayerPreLoginEvent extends Event implements Cancellable
 {

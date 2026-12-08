@@ -35,9 +35,6 @@ use pocketmine\network\mcpe\protocol\PacketDecodeException;
 
 /**
  * Base class for cancellable packet events with lazy decoding. Decoding happens only when a listener calls getPacket().
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 abstract class PacketEvent extends Event implements Cancellable
 {

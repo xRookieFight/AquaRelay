@@ -29,9 +29,6 @@ use aquarelay\plugin\PluginException;
 
 /**
  * Plugin loader that can read a plugin's metadata before instantiating it.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 interface DescribablePluginLoaderInterface extends PluginLoaderInterface
 {

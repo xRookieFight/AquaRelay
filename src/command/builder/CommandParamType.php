@@ -26,9 +26,6 @@ namespace aquarelay\command\builder;
 
 /**
  * Supported parameter types for command overloads and client auto completion.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 enum CommandParamType : string
 {

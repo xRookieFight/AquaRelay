@@ -65,9 +65,6 @@ use Ramsey\Uuid\Uuid;
 
 /**
  * Tests for EntityIdRewriter bidirectional swapping, collision avoidance, and PacketRelay integration.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class EntityIdRewriterTest extends TestCase
 {

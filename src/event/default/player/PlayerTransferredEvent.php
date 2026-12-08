@@ -29,9 +29,6 @@ use aquarelay\server\BackendServer;
 
 /**
  * Called after a player has completed switching to a new backend server.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class PlayerTransferredEvent extends PlayerEvent
 {

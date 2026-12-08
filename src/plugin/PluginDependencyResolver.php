@@ -34,9 +34,6 @@ use function implode;
 
 /**
  * Resolves plugin load and enable order from hard and soft dependencies.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class PluginDependencyResolver
 {

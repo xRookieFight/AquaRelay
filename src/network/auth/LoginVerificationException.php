@@ -26,9 +26,6 @@ namespace aquarelay\network\auth;
 
 /**
  * Thrown when a player can't prove to be who they claim to be.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class LoginVerificationException extends \RuntimeException
 {

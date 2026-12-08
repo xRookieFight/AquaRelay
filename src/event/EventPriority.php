@@ -28,9 +28,6 @@ use function strtoupper;
 
 /**
  * Execution order for event listeners from earliest (LOWEST) to latest (MONITOR).
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 enum EventPriority : int
 {

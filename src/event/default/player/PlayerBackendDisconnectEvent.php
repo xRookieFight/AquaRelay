@@ -29,9 +29,6 @@ use aquarelay\server\BackendServer;
 
 /**
  * Called when a player's backend connection ends and the proxy decides whether to fall back or disconnect.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class PlayerBackendDisconnectEvent extends PlayerEvent
 {

@@ -31,10 +31,6 @@ use function str_repeat;
 use function zlib_encode;
 use const ZLIB_ENCODING_RAW;
 
-/**
- * @author xRookieFight
- * @since 1.0.2
- */
 final class PacketBatchDecoderTest extends TestCase
 {
 	protected function setUp() : void

@@ -28,9 +28,6 @@ use Ramsey\Uuid\UuidInterface;
 
 /**
  * Who a player is after all signatures of the login were checked.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final readonly class VerifiedIdentity
 {

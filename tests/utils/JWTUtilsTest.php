@@ -26,10 +26,6 @@ namespace aquarelay\utils;
 
 use PHPUnit\Framework\TestCase;
 
-/**
- * @author xRookieFight
- * @since 1.0.2
- */
 final class JWTUtilsTest extends TestCase
 {
 	public function testBase64UrlRoundTrip() : void

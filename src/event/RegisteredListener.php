@@ -28,9 +28,6 @@ use aquarelay\plugin\Plugin;
 
 /**
  * Internal entry representing one registered listener method.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final readonly class RegisteredListener
 {

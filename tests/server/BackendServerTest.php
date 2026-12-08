@@ -48,9 +48,6 @@ use const SOL_UDP;
 
 /**
  * Tests for BackendServer UDP RakNet and NetherNet online probes.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class BackendServerTest extends TestCase
 {

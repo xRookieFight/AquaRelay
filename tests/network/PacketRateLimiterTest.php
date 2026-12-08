@@ -26,10 +26,6 @@ namespace aquarelay\network;
 
 use PHPUnit\Framework\TestCase;
 
-/**
- * @author xRookieFight
- * @since 1.0.2
- */
 final class PacketRateLimiterTest extends TestCase
 {
 	public function testAllowsBurstThenLimits() : void

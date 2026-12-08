@@ -37,9 +37,6 @@ use pocketmine\network\mcpe\protocol\TransferPacket;
 
 /**
  * Tests for PacketRelay raw passthrough, handler dispatch, and client packet filtering.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class PacketRelayTest extends TestCase
 {

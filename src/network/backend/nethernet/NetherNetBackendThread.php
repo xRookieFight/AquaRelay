@@ -46,9 +46,6 @@ use const PHP_INT_MAX;
 
 /**
  * Dials backends over NetherNet, all connections share one transport.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class NetherNetBackendThread extends BackendThread
 {

@@ -28,9 +28,6 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Tests for Player requested chunk radius preservation.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class PlayerChunkRadiusTest extends TestCase
 {

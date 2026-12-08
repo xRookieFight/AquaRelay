@@ -28,9 +28,6 @@ use pocketmine\network\mcpe\protocol\ClientToServerHandshakePacket;
 
 /**
  * Waits for the first encrypted packet, which proves that the client owns the key of its login.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 class UpstreamHandshakeHandler extends AbstractUpstreamPacketHandler
 {

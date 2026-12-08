@@ -49,9 +49,6 @@ use Ramsey\Uuid\Uuid;
 
 /**
  * Tests for lifecycle events and lazy-decoded cancellable packet events.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 final class NetworkAndPlayerEventsTest extends TestCase
 {

@@ -26,9 +26,6 @@ namespace aquarelay\network\backend;
 
 /**
  * How far the login on a backend is.
- *
- * @author xRookieFight
- * @since 1.0.2
  */
 enum ConnectionState
 {
