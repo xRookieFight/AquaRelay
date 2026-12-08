@@ -115,6 +115,7 @@ class ProxyServer
 	private PermissionManager $permissionManager;
 	private ResourcePackManager $resourcePackManager;
 	private bool $crashed = false;
+	private bool $interrupted = false;
 
 	private ConsoleCommandSender $consoleSender;
 
@@ -199,7 +200,10 @@ class ProxyServer
 
 		register_shutdown_function([$this, 'shutdown']);
 
-		new SignalHandler(fn() => $this->shutdown());
+		// signals can arrive while we hold the lock of the sleeper, and the threads need it to stop
+		new SignalHandler(function () : void {
+			$this->interrupted = true;
+		});
 
 		$threshold = $this->getConfig()->getNetworkSettings()->getBatchThreshold();
 		$compressionThreshold = $threshold >= 0 ? $threshold : null;
@@ -539,6 +543,9 @@ class ProxyServer
 
 		try {
 			for (;;) {
+				if ($this->interrupted) {
+					$this->shutdown();
+				}
 				$this->tick();
 
 				$nextTick = max($nextTick + self::TICK_INTERVAL, microtime(true) - self::MAX_TICK_DELAY);
