@@ -590,6 +590,7 @@ class Player implements CommandSender, PermissionHolder
 
 	public function onBackendLost(BackendConnection $connection, string $reason, bool $skipRetry = false) : void
 	{
+		$connection->close();
 		if (!$this->upstreamSession->isConnected()) {
 			return;
 		}

@@ -205,6 +205,11 @@ final class BackendConnection implements BackendClient
 				$this->player->onBackendLost($this, 'Bad packet: ' . $e->getMessage());
 
 				return;
+			} catch (\Throwable $e) {
+				$this->session->getLogger()->logException($e);
+				$this->player->onBackendLost($this, 'Internal error');
+
+				return;
 			}
 
 			$this->flush();
@@ -231,11 +236,16 @@ final class BackendConnection implements BackendClient
 	public function replay(array $packets) : void
 	{
 		$this->session->batch(function () use ($packets) : void {
-			foreach ($packets as $packet) {
-				if ($this->isClosed()) {
-					return;
+			try {
+				foreach ($packets as $packet) {
+					if ($this->isClosed()) {
+						return;
+					}
+					$this->relay($packet);
 				}
-				$this->relay($packet);
+			} catch (PacketHandlingException | PacketDecodeException $e) {
+				// the client triggers this, but it is not to blame
+				$this->player->onBackendLost($this, 'Bad packet: ' . $e->getMessage());
 			}
 		});
 	}
