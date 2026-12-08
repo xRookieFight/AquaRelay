@@ -9,7 +9,13 @@
 	<a href="https://github.com/altayofficial/AquaRelay/actions/workflows/php.yml">
       <img src="https://github.com/altayofficial/AquaRelay/actions/workflows/php.yml/badge.svg" alt="Build Status" />
     </a>
-	<a href="https://discord.gg/DYSEf2WGPQ">
+	<a href="https://github.com/altayofficial/AquaRelay/actions/workflows/nightly.yml">
+      <img src="https://github.com/altayofficial/AquaRelay/actions/workflows/nightly.yml/badge.svg" alt="Nightly" />
+    </a>
+	<a href="https://github.com/altayofficial/AquaRelay/actions/workflows/docker.yml">
+      <img src="https://github.com/altayofficial/AquaRelay/actions/workflows/docker.yml/badge.svg" alt="Publish Docker image" />
+    </a>
+	<a href="https://discord.gg/MGeCzhEmV4">
       <img src="https://img.shields.io/discord/373199722573201408?label=discord&color=7289DA&logo=discord" alt="Discord" />
     </a>
 	<br>
@@ -93,7 +99,7 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Support
 
-* 💬 Discord: [https://discord.gg/VBjqNgCPq4](https://discord.gg/VBjqNgCPq4)
+* 💬 Discord: [https://discord.gg/MGeCzhEmV4](https://discord.gg/MGeCzhEmV4)
 * 🐞 Issues: [https://github.com/altayofficial/AquaRelay/issues](https://github.com/altayofficial/AquaRelay/issues)
 
 ---
