@@ -24,11 +24,15 @@ declare(strict_types=1);
 
 namespace aquarelay\config\category;
 
+use function max;
+
 final class NetworkSettings
 {
 	public const DEFAULT_LOGIN_TIMEOUT = 30;
 	public const DEFAULT_MAX_CONNECTIONS_PER_ADDRESS = 10;
 	public const DEFAULT_MAX_PACKETS_PER_SECOND = 500;
+	public const DEFAULT_BACKEND_CONNECT_TIMEOUT = 10;
+	public const DEFAULT_BACKEND_CONNECT_ATTEMPTS = 2;
 
 	public function __construct(
 		private string $bindAddress,
@@ -41,8 +45,13 @@ final class NetworkSettings
 		private int $loginTimeout = self::DEFAULT_LOGIN_TIMEOUT,
 		private int $maxConnectionsPerAddress = self::DEFAULT_MAX_CONNECTIONS_PER_ADDRESS,
 		private int $maxPacketsPerSecond = self::DEFAULT_MAX_PACKETS_PER_SECOND,
-		private string $forwardingSecret = ''
-	) {}
+		private string $forwardingSecret = '',
+		private int $backendConnectTimeout = self::DEFAULT_BACKEND_CONNECT_TIMEOUT,
+		private int $backendConnectAttempts = self::DEFAULT_BACKEND_CONNECT_ATTEMPTS
+	) {
+		$this->backendConnectTimeout = max(1, $this->backendConnectTimeout);
+		$this->backendConnectAttempts = max(1, $this->backendConnectAttempts);
+	}
 
 	public function getBindAddress() : string
 	{
@@ -162,5 +171,31 @@ final class NetworkSettings
 	public function setForwardingSecret(string $forwardingSecret) : void
 	{
 		$this->forwardingSecret = $forwardingSecret;
+	}
+
+	/**
+	 * Returns how many seconds a backend connection attempt may take before timing out.
+	 */
+	public function getBackendConnectTimeout() : int
+	{
+		return $this->backendConnectTimeout;
+	}
+
+	public function setBackendConnectTimeout(int $backendConnectTimeout) : void
+	{
+		$this->backendConnectTimeout = max(1, $backendConnectTimeout);
+	}
+
+	/**
+	 * Returns the maximum number of attempts made when connecting to a backend.
+	 */
+	public function getBackendConnectAttempts() : int
+	{
+		return $this->backendConnectAttempts;
+	}
+
+	public function setBackendConnectAttempts(int $backendConnectAttempts) : void
+	{
+		$this->backendConnectAttempts = max(1, $backendConnectAttempts);
 	}
 }

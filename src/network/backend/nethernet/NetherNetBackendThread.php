@@ -64,7 +64,8 @@ final class NetherNetBackendThread extends BackendThread
 		MainLogger $logger,
 		SleeperHandlerEntry $sleeperEntry,
 		private string $privateKey,
-		private bool $verboseLogging
+		private bool $verboseLogging,
+		private int $handshakeTimeout = self::HANDSHAKE_TIMEOUT_SECONDS
 	) {
 		parent::__construct($logger, $sleeperEntry);
 	}
@@ -163,7 +164,7 @@ final class NetherNetBackendThread extends BackendThread
 				identityKeyPath: $keyPath,
 				verboseLogging: $this->verboseLogging
 			);
-			$server->setHandshakeTimeout(self::HANDSHAKE_TIMEOUT_SECONDS);
+			$server->setHandshakeTimeout($this->handshakeTimeout);
 			$server->start($listener);
 			$listener->setServer($server);
 		} finally {

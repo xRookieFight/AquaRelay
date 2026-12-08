@@ -62,7 +62,7 @@ class ConfigUpdater
 {
 	use InstanceTrait;
 
-	public const CONFIG_VERSION = 7;
+	public const CONFIG_VERSION = 8;
 
 	/**
 	 * Dot separated paths whose map entries are user defined and must never receive

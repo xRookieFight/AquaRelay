@@ -27,6 +27,8 @@ namespace aquarelay\network\backend\raknet;
 use aquarelay\network\backend\BackendMessage;
 use aquarelay\network\backend\BackendThread;
 use aquarelay\network\NetworkException;
+use aquarelay\utils\MainLogger;
+use pocketmine\snooze\SleeperHandlerEntry;
 use function microtime;
 use function socket_bind;
 use function socket_close;
@@ -54,6 +56,14 @@ final class RakNetBackendThread extends BackendThread
 
 	private ?int $wakePort = null;
 	private bool $wakePending = false;
+
+	public function __construct(
+		MainLogger $logger,
+		SleeperHandlerEntry $sleeperEntry,
+		private float $connectTimeout = 10.0
+	) {
+		parent::__construct($logger, $sleeperEntry);
+	}
 
 	/**
 	 * The thread sleeps until one of its sockets has something to read, so that is how it has to be woken up.
@@ -152,7 +162,8 @@ final class RakNetBackendThread extends BackendThread
 					$host,
 					$port,
 					static fn() => $emit(new BackendMessage(BackendMessage::OPEN, $id)),
-					static fn(string $payload) => $emit(new BackendMessage(BackendMessage::PACKET, $id, $payload))
+					static fn(string $payload) => $emit(new BackendMessage(BackendMessage::PACKET, $id, $payload)),
+					$this->connectTimeout
 				);
 			} catch (\Exception $e) {
 				$emit(new BackendMessage(BackendMessage::CLOSE, $id, $e->getMessage()));

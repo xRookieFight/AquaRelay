@@ -31,6 +31,7 @@ use aquarelay\lang\TranslationFactory;
 use aquarelay\network\backend\BackendConnection;
 use aquarelay\network\backend\DisconnectClassifier;
 use aquarelay\network\backend\FallbackTracker;
+use aquarelay\network\backend\RetryPolicy;
 use aquarelay\network\BackendClient;
 use aquarelay\network\handler\downstream\AbstractDownstreamPacketHandler;
 use aquarelay\network\NetworkSession;
@@ -60,6 +61,9 @@ class Player implements CommandSender, PermissionHolder
 	private ?BackendClient $downstreamConnection = null;
 	private ?BackendConnection $pendingConnection = null;
 	private bool $pendingIsTransfer = false;
+	private int $pendingAttemptToken = 0;
+	private int $pendingAttemptsMade = 0;
+	private ?BackendServer $pendingTargetServer = null;
 	private ?BackendServer $backendServer = null;
 	private ?AbstractDownstreamPacketHandler $handler = null;
 	protected int $formIdCounter = 0;
@@ -340,7 +344,10 @@ class Player implements CommandSender, PermissionHolder
 		$old = $this->downstreamConnection;
 		$this->downstreamConnection = $connection;
 		if ($this->pendingConnection === $connection) {
+			++$this->pendingAttemptToken;
 			$this->pendingConnection = null;
+			$this->pendingTargetServer = null;
+			$this->pendingAttemptsMade = 0;
 			$this->pendingIsTransfer = false;
 		}
 		$this->backendServer = $connection->getServer();
@@ -366,9 +373,12 @@ class Player implements CommandSender, PermissionHolder
 	 */
 	public function leaveBackends() : void
 	{
+		++$this->pendingAttemptToken;
 		$pending = $this->pendingConnection;
 		$active = $this->downstreamConnection;
 		$this->pendingConnection = null;
+		$this->pendingTargetServer = null;
+		$this->pendingAttemptsMade = 0;
 		$this->pendingIsTransfer = false;
 		$this->downstreamConnection = null;
 		$this->rewriteData->transferCallback = null;
@@ -383,11 +393,11 @@ class Player implements CommandSender, PermissionHolder
 			return;
 		}
 
-		if ($this->backendServer?->getName() === $server->getName() && $this->downstreamConnection !== null && $this->pendingConnection === null) {
+		if ($this->backendServer?->getName() === $server->getName() && $this->downstreamConnection !== null && $this->pendingTargetServer === null) {
 			return;
 		}
 
-		if ($this->pendingConnection?->getServer()->getName() === $server->getName() && !$this->pendingConnection->isClosed()) {
+		if ($this->pendingTargetServer?->getName() === $server->getName()) {
 			return;
 		}
 
@@ -456,7 +466,10 @@ class Player implements CommandSender, PermissionHolder
 			: TranslationFactory::translate('player.disconnect.default');
 
 		if ($connection === $this->pendingConnection && $this->downstreamConnection !== null && !$this->isClosedConnection($this->downstreamConnection)) {
+			++$this->pendingAttemptToken;
 			$this->pendingConnection = null;
+			$this->pendingTargetServer = null;
+			$this->pendingAttemptsMade = 0;
 			$this->pendingIsTransfer = false;
 			$this->upstreamSession->getLogger()->info("Backend '{$server->getName()}' rejected transfer: $kickReason");
 			$this->sendMessage(TranslationFactory::translate('player.transfer.kicked', [$server->getName(), $kickReason]));
@@ -465,7 +478,10 @@ class Player implements CommandSender, PermissionHolder
 		}
 
 		if ($connection === $this->pendingConnection) {
+			++$this->pendingAttemptToken;
 			$this->pendingConnection = null;
+			$this->pendingTargetServer = null;
+			$this->pendingAttemptsMade = 0;
 			$this->pendingIsTransfer = false;
 		}
 		if ($connection === $this->downstreamConnection) {
@@ -498,6 +514,26 @@ class Player implements CommandSender, PermissionHolder
 		if ($connection === $this->pendingConnection) {
 			$this->pendingConnection = null;
 			$wasTransfer = $this->pendingIsTransfer;
+			$attemptsMade = $this->pendingAttemptsMade;
+			$token = $this->pendingAttemptToken;
+			$policy = $this->getRetryPolicy();
+
+			if ($policy->shouldRetry($attemptsMade, $skipRetry)) {
+				$nextAttempt = $attemptsMade + 1;
+				$this->upstreamSession->getLogger()->warning("Pending backend '{$server->getName()}' failed ($reason), retrying attempt {$nextAttempt}/{$policy->getMaxAttempts()}...");
+				$this->proxyServer->getScheduler()->scheduleDelayed(function () use ($token, $server, $nextAttempt) : void {
+					if (!$this->upstreamSession->isConnected() || $this->pendingAttemptToken !== $token) {
+						return;
+					}
+					$this->startBackendConnection($server, $this->pendingIsTransfer, $nextAttempt);
+				}, $policy->getRetryDelayTicks());
+
+				return;
+			}
+
+			++$this->pendingAttemptToken;
+			$this->pendingTargetServer = null;
+			$this->pendingAttemptsMade = 0;
 			$this->pendingIsTransfer = false;
 			$this->fallbackTracker->markFailed($server->getName(), microtime(true));
 
@@ -521,7 +557,7 @@ class Player implements CommandSender, PermissionHolder
 
 			$this->upstreamSession->getLogger()->warning("Active backend '{$server->getName()}' lost: $reason");
 
-			if ($this->pendingConnection !== null && !$this->pendingConnection->isClosed()) {
+			if ($this->pendingTargetServer !== null) {
 				$this->pendingIsTransfer = false;
 
 				return;
@@ -531,21 +567,50 @@ class Player implements CommandSender, PermissionHolder
 		}
 	}
 
-	private function startBackendConnection(BackendServer $server, bool $isTransfer) : void
+	private function startBackendConnection(BackendServer $server, bool $isTransfer, int $attempt = 1) : void
 	{
+		$token = ++$this->pendingAttemptToken;
 		$oldPending = $this->pendingConnection;
 		$this->pendingConnection = null;
 		$oldPending?->close();
 
 		$transportType = $server->getTransport() ?? TransportType::fromProtocol($this->getProtocol());
 		$transport = $this->proxyServer->getBackendTransport($transportType);
+		$policy = $this->getRetryPolicy();
 
 		$this->upstreamSession->getLogger()->info("Connecting to server: {$server->getName()} ({$server->getAddress()}:{$server->getPort()} over {$transportType->value})");
 
 		$connection = new BackendConnection($this, $server, $transport);
 		$this->pendingConnection = $connection;
+		$this->pendingTargetServer = $server;
+		$this->pendingAttemptsMade = $attempt;
 		$this->pendingIsTransfer = $isTransfer;
 		$connection->connect();
+
+		$this->proxyServer->getScheduler()->scheduleDelayed(function () use ($token, $connection) : void {
+			if (
+				!$this->upstreamSession->isConnected()
+				|| $this->pendingAttemptToken !== $token
+				|| $this->pendingConnection !== $connection
+				|| $connection->isClosed()
+				|| !$this->canSwitchServer()
+			) {
+				return;
+			}
+
+			$connection->close();
+			$this->onBackendLost($connection, 'Connection timed out');
+		}, $policy->getTimeoutTicks());
+	}
+
+	private function getRetryPolicy() : RetryPolicy
+	{
+		$network = $this->proxyServer->getConfig()->getNetworkSettings();
+
+		return new RetryPolicy(
+			$network->getBackendConnectAttempts(),
+			$network->getBackendConnectTimeout()
+		);
 	}
 
 	private function isClosedConnection(BackendClient $client) : bool

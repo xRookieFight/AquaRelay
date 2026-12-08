@@ -255,4 +255,81 @@ YAML);
 		self::assertStringContainsString('# inline comment', $raw);
 		self::assertStringContainsString('# added by another developer', $raw);
 	}
+
+	public function testMigrationFromVersion7PreservesValuesAndAddsVersion8Keys() : void
+	{
+		$configFile = $this->tempDir . DIRECTORY_SEPARATOR . 'config.yml';
+		$v7Config = <<<YAML
+game-settings:
+  max-players: 42
+  motd: "V7 Proxy"
+  sub-motd: "sub.example"
+  xbox-auth: false
+
+server-settings:
+  servers:
+    hub:
+      address: 10.1.2.3
+      port: 19133
+      priority: 1
+      transport: raknet
+  selection-strategy: least-players
+  default-group: "main"
+  fallback-group: "backup"
+  groups:
+    main:
+      - hub
+
+permissions:
+  default-group: ""
+  groups: {}
+  players: {}
+
+misc-settings:
+  debug-mode: true
+  log-name: v7.log
+  language: tur
+  command-injection: false
+  fast-transfer: false
+
+resource_pack-settings:
+  enabled: false
+  force-accept: false
+  overwrite-client-packs: false
+
+network-settings:
+  bind:
+    address: 127.0.0.1
+    port: 29132
+  batch-threshold: 512
+  compression-level: 4
+  max-mtu: 1400
+  encryption: false
+  login-timeout: 15
+  max-connections-per-address: 5
+  max-packets-per-second: 250
+  forwarding-secret: "my-secret"
+  nethernet:
+    enabled: false
+
+config-version: 7
+YAML;
+
+		file_put_contents($configFile, $v7Config);
+
+		$loaded = ProxyConfig::load($configFile, $this->resourcePath);
+
+		$migrated = Yaml::parseFile($configFile);
+		self::assertSame(8, $migrated['config-version']);
+		self::assertSame(42, $loaded->getGameSettings()->getMaxPlayers());
+		self::assertSame('V7 Proxy', $loaded->getGameSettings()->getMotd());
+		self::assertSame('least-players', $loaded->getServerSettings()->getSelectionStrategy());
+		self::assertSame('main', $loaded->getServerSettings()->getDefaultGroup());
+		self::assertSame('backup', $loaded->getServerSettings()->getFallbackGroup());
+		self::assertSame(['hub'], array_keys($loaded->getServerSettings()->getServers()));
+		self::assertFalse($loaded->getMiscSettings()->getFastTransfer());
+		self::assertSame('my-secret', $loaded->getNetworkSettings()->getForwardingSecret());
+		self::assertSame(10, $loaded->getNetworkSettings()->getBackendConnectTimeout());
+		self::assertSame(2, $loaded->getNetworkSettings()->getBackendConnectAttempts());
+	}
 }

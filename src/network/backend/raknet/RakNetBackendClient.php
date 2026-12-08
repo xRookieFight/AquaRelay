@@ -89,13 +89,14 @@ final class RakNetBackendClient
 		string $host,
 		int $port,
 		private readonly \Closure $onOpen,
-		private readonly \Closure $onPayload
+		private readonly \Closure $onPayload,
+		float $connectTimeout = self::CONNECT_TIMEOUT
 	) {
 		$host = trim($host, '[]');
 		$this->socket = new ClientSocket(new InternetAddress($host, $port, str_contains($host, ':') ? 6 : 4));
 		$this->socket->setBlocking(false);
 		$this->clientId = random_int(1, PHP_INT_MAX);
-		$this->connectDeadline = microtime(true) + self::CONNECT_TIMEOUT;
+		$this->connectDeadline = microtime(true) + $connectTimeout;
 	}
 
 	public function getSocket() : \Socket

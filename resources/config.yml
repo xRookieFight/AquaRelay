@@ -86,6 +86,8 @@ network-settings:
   max-connections-per-address: 10 # Connections a single IP address can have at the same time (0 = no limit)
   max-packets-per-second: 500 # Average number of packets a player can send per second before they get kicked (0 = no limit)
   forwarding-secret: "" # Signs the identity of players sent to the backends, so that they can tell our logins from fake ones (empty = no signature)
+  backend-connect-timeout: 10 # Seconds to wait for a backend connection before giving up
+  backend-connect-attempts: 2 # Maximum number of connection attempts per backend before falling back or giving up
 
   # NetherNet is the transport of clients on 1.26.50 and newer, older ones use RakNet
   # It needs the datachannel PHP extension
@@ -111,4 +113,4 @@ network-settings:
     handshake-timeout: 30 # Seconds a player has to finish connecting
     verbose-logging: false # Logs the details of every connection, debug-mode has to be enabled too
 
-config-version: 7 # Do not change this.
+config-version: 8 # Do not change this.

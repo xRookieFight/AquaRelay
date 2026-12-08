@@ -232,9 +232,10 @@ class ProxyServer
 		);
 
 		$this->logger->info('Initializing NetherNet Interface...');
+		$connectTimeout = $this->getConfig()->getNetworkSettings()->getBackendConnectTimeout();
 		$this->rakNetBackendTransport = new BackendTransport(
 			$this->sleeper,
-			fn(SleeperHandlerEntry $entry) => new RakNetBackendThread($this->logger, $entry),
+			fn(SleeperHandlerEntry $entry) => new RakNetBackendThread($this->logger, $entry, (float) $connectTimeout),
 			$this->logger
 		);
 		$this->netherNetBackendTransport = new BackendTransport(
@@ -243,7 +244,8 @@ class ProxyServer
 				$this->logger,
 				$entry,
 				EncryptionUtils::getPrivateKeyPem(),
-				$this->getConfig()->getNetworkSettings()->getNetherNetSettings()->isVerboseLogging()
+				$this->getConfig()->getNetworkSettings()->getNetherNetSettings()->isVerboseLogging(),
+				$connectTimeout
 			),
 			$this->logger
 		);
