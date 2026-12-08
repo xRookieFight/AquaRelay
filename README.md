@@ -31,7 +31,6 @@
 
 ## Features
 - Fast transfer support between Bedrock servers
-- Supports **Altay**, **Axolotl-PM**, **Nukkit**, and **PowerNukkitX**
 - Lightweight and minimal resource usage
 - Easy configuration with simple YAML files
 - Plugin-friendly architecture
@@ -43,7 +42,7 @@
 ## Requirements
 - **PHP 8.3 or higher**
 - Supported OS: Linux, macOS, Windows
-- A Bedrock-compatible server (Altay, Axolotl-PM / Nukkit / PowerNukkitX)
+- A Bedrock-compatible server
 
 ---
 
