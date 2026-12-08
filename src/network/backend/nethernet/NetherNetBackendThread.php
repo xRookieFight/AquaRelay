@@ -54,7 +54,7 @@ final class NetherNetBackendThread extends BackendThread
 {
 	private const HANDSHAKE_TIMEOUT_SECONDS = 15;
 	private const TICK_MICROSECONDS = 5_000;
-	private const IDLE_TICK_MICROSECONDS = 100_000;
+	private const IDLE_TICK_MICROSECONDS = 50_000;
 	private const GC_INTERVAL_SECONDS = 10;
 
 	/**
