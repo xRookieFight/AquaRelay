@@ -312,7 +312,7 @@ final class BackendConnection implements BackendClient
 		}
 
 		try {
-			$forward = PacketRelay::toClient($buffer, $this->handler, $this->player->getProtocol());
+			$forward = PacketRelay::toClient($buffer, $this->handler, $this->player->getProtocol(), $this->player->getRewriteData());
 		} catch (PacketHandlingException | PacketDecodeException $e) {
 			throw $e;
 		} catch (\Throwable $e) {

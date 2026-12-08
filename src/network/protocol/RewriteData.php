@@ -30,10 +30,13 @@ use pocketmine\network\mcpe\protocol\types\GameRule;
 
 class RewriteData
 {
-
 	public int $entityId = 0;
 
 	public int $originalEntityId = 0;
+
+	public int $uniqueEntityId = 0;
+
+	public int $originalUniqueEntityId = 0;
 
 	public int $dimension = DimensionIds::OVERWORLD;
 
@@ -54,4 +57,19 @@ class RewriteData
 	public bool $immobileFlag = false;
 
 	public bool $postTransferSpawnInitialized = false;
+
+	public function needsRuntimeRewrite() : bool
+	{
+		return $this->entityId !== 0 && $this->originalEntityId !== 0 && $this->entityId !== $this->originalEntityId;
+	}
+
+	public function needsUniqueRewrite() : bool
+	{
+		return $this->uniqueEntityId !== 0 && $this->originalUniqueEntityId !== 0 && $this->uniqueEntityId !== $this->originalUniqueEntityId;
+	}
+
+	public function needsRewrite() : bool
+	{
+		return $this->needsRuntimeRewrite() || $this->needsUniqueRewrite();
+	}
 }

@@ -104,6 +104,8 @@ class DownstreamLoginHandler extends AbstractDownstreamPacketHandler
 			$player->setBackendRuntimeId($packet->actorRuntimeId);
 			$rewriteData->entityId = $packet->actorRuntimeId;
 			$rewriteData->originalEntityId = $packet->actorRuntimeId;
+			$rewriteData->uniqueEntityId = $packet->actorUniqueId;
+			$rewriteData->originalUniqueEntityId = $packet->actorUniqueId;
 			$rewriteData->dimension = $packet->levelSettings->spawnSettings->getDimension();
 
 			$this->backendConnection->setHandler(new DownstreamInGameHandler($player, $this->logger, $this->backendConnection));

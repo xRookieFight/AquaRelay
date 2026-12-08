@@ -68,6 +68,7 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 		$session = $player->getNetworkSession();
 
 		$rewriteData->originalEntityId = $packet->actorRuntimeId;
+		$rewriteData->originalUniqueEntityId = $packet->actorUniqueId;
 		$player->setBackendRuntimeId($packet->actorRuntimeId);
 
 		$rewriteData->gameRules = $packet->levelSettings->gameRules;
