@@ -24,12 +24,14 @@ declare(strict_types=1);
 
 namespace aquarelay\network\handler\downstream;
 
+use aquarelay\command\AvailableCommandsBuilder;
 use aquarelay\event\default\player\PlayerJoinEvent;
 use pocketmine\network\mcpe\protocol\AddActorPacket;
 use pocketmine\network\mcpe\protocol\AddPlayerPacket;
 use pocketmine\network\mcpe\protocol\AnimatePacket;
 use pocketmine\network\mcpe\protocol\AvailableCommandsPacket;
 use pocketmine\network\mcpe\protocol\BossEventPacket;
+use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\DisconnectPacket;
 use pocketmine\network\mcpe\protocol\MobEffectPacket;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
@@ -38,24 +40,13 @@ use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\RemoveActorPacket;
 use pocketmine\network\mcpe\protocol\RemoveObjectivePacket;
 use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
-use pocketmine\network\mcpe\protocol\serializer\AvailableCommandsPacketAssembler;
-use pocketmine\network\mcpe\protocol\serializer\AvailableCommandsPacketDisassembler;
 use pocketmine\network\mcpe\protocol\SetActorDataPacket;
 use pocketmine\network\mcpe\protocol\SetActorMotionPacket;
 use pocketmine\network\mcpe\protocol\SetDisplayObjectivePacket;
 use pocketmine\network\mcpe\protocol\SetLocalPlayerAsInitializedPacket;
 use pocketmine\network\mcpe\protocol\StartGamePacket;
 use pocketmine\network\mcpe\protocol\TransferPacket;
-use pocketmine\network\mcpe\protocol\types\command\CommandData;
-use pocketmine\network\mcpe\protocol\types\command\CommandHardEnum;
-use pocketmine\network\mcpe\protocol\types\command\CommandOverload;
-use pocketmine\network\mcpe\protocol\types\command\CommandParameter;
-use pocketmine\network\mcpe\protocol\types\command\CommandPermissions;
 use pocketmine\network\mcpe\protocol\UpdateAttributesPacket;
-use function array_map;
-use function in_array;
-use function strtolower;
-use function ucfirst;
 
 class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 {
@@ -63,7 +54,7 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 	{
 		$player = $this->getPlayer();
 		$rewriteData = $player->getRewriteData();
-		$downstream = $player->getDownstream();
+		$downstream = $this->connection ?? $player->getDownstream();
 
 		if ($downstream === null || !$downstream->isConnected()) {
 			return;
@@ -91,55 +82,80 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 		if ($runtimeId === $rewriteData->originalEntityId && $rewriteData->entityId !== 0) {
 			return $rewriteData->entityId;
 		}
+
 		return $runtimeId;
+	}
+
+	private function forwardIfRewritten(ClientboundPacket $packet, int $original, int $rewritten) : bool
+	{
+		if ($rewritten !== $original) {
+			$this->getPlayer()->sendDataPacket($packet);
+
+			return true;
+		}
+
+		return false;
 	}
 
 	public function handleMovePlayer(MovePlayerPacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleSetActorData(SetActorDataPacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleSetActorMotion(SetActorMotionPacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleUpdateAttributes(UpdateAttributesPacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleMobEffect(MobEffectPacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleAnimate(AnimatePacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteLocalRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
-	public function handleAvailableCommands(AvailableCommandsPacket $packet) : bool{
+	public function handleAvailableCommands(AvailableCommandsPacket $packet) : bool
+	{
 		$player = $this->getPlayer();
 		$server = $player->getServer();
 
-		if(!$server->getConfig()->getMiscSettings()->getCommandInjection()){
+		if (!$server->getConfig()->getMiscSettings()->getCommandInjection()) {
 			return false;
 		}
 
 		$this->getPlayer()->sendDataPacket(
-			\aquarelay\command\AvailableCommandsBuilder::inject($packet, $server->getCommandMap(), $player)
+			AvailableCommandsBuilder::inject($packet, $server->getCommandMap(), $player)
 		);
 
 		return true;
@@ -148,13 +164,6 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 	public function handleStartGame(StartGamePacket $packet) : bool
 	{
 		$player = $this->getPlayer();
-		$chunkRadiusPacket = new RequestChunkRadiusPacket();
-		$chunkRadiusPacket->radius = 8;
-		$chunkRadiusPacket->maxRadius = 8;
-
-		if ($player->getRewriteData()->entityId !== 0) {
-			$player->getDownstream()->sendGamePacket($chunkRadiusPacket);
-		}
 		$player->setBackendRuntimeId($packet->actorRuntimeId);
 
 		$rewriteData = $player->getRewriteData();
@@ -168,18 +177,21 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 	public function handleAddPlayer(AddPlayerPacket $packet) : bool
 	{
 		$this->getPlayer()->addEntity($packet->actorRuntimeId);
+
 		return false;
 	}
 
 	public function handleAddActor(AddActorPacket $packet) : bool
 	{
 		$this->getPlayer()->addEntity($packet->actorRuntimeId);
+
 		return false;
 	}
 
 	public function handleRemoveActor(RemoveActorPacket $packet) : bool
 	{
 		$this->getPlayer()->removeEntity($packet->actorUniqueId);
+
 		return false;
 	}
 
@@ -190,6 +202,7 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 		} elseif ($packet->eventType === BossEventPacket::TYPE_HIDE) {
 			$this->getPlayer()->removeBossbar($packet->bossActorUniqueId);
 		}
+
 		return false;
 	}
 
@@ -203,18 +216,21 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 				$player->removePlayerFromList($entry->uuid->toString());
 			}
 		}
+
 		return false;
 	}
 
 	public function handleSetDisplayObjective(SetDisplayObjectivePacket $packet) : bool
 	{
 		$this->getPlayer()->addObjective($packet->objectiveName);
+
 		return false;
 	}
 
 	public function handleRemoveObjective(RemoveObjectivePacket $packet) : bool
 	{
 		$this->getPlayer()->removeObjective($packet->objectiveName);
+
 		return false;
 	}
 
@@ -222,14 +238,14 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 	{
 		if ($packet->status === PlayStatusPacket::LOGIN_SUCCESS) {
 			$this->getPlayer()->getNetworkSession()->getLogger()->debug('Suppressing duplicate LOGIN_SUCCESS from backend');
+
 			return true;
 		}
 
 		if ($packet->status === PlayStatusPacket::PLAYER_SPAWN) {
 			$player = $this->getPlayer();
-			$rewriteData = $player->getRewriteData();
 
-			if ($rewriteData->entityId !== 0 && $rewriteData->originalEntityId !== $rewriteData->entityId) {
+			if ($player->hasJoined()) {
 				$this->sendPostTransferSpawnInitialized();
 
 				return false;
@@ -239,6 +255,7 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 				$player->getNetworkSession()->getLogger()->debug('Cannot send spawn notification: backendRuntimeId is null.');
 			} else {
 				$player->getNetworkSession()->getLogger()->debug('Sending spawn notification, waiting for spawn response');
+				$player->markJoined();
 
 				$event = new PlayerJoinEvent($player);
 				$event->call();
@@ -253,19 +270,9 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 		$serverManager = $this->getPlayer()->getServer()->getServerManager();
 		$ipAddress = $packet->address;
 
-		$server = $serverManager->get($ipAddress);
-		if ($server !== null){
+		$server = $serverManager->get($ipAddress) ?? $serverManager->getByAddress($ipAddress, $packet->port);
+		if ($server !== null) {
 			$this->getPlayer()->transferToBackend($server);
-			return true;
-		}
-
-		$port = $packet->port;
-
-		foreach ($serverManager->getAll() as $data) {
-			if ($data->getAddress() === $ipAddress && $data->getPort() === $port) {
-				$this->getPlayer()->transferToBackend($serverManager->get($data->getName()));
-				break;
-			}
 		}
 
 		return true;
@@ -273,7 +280,12 @@ class DownstreamInGameHandler extends AbstractDownstreamPacketHandler
 
 	public function handleDisconnect(DisconnectPacket $packet) : bool
 	{
-		$this->getPlayer()->tryFallbackOrDisconnect();
+		if ($this->connection !== null) {
+			$this->getPlayer()->onBackendDisconnectPacket($this->connection, $packet);
+		} else {
+			$this->getPlayer()->tryFallbackOrDisconnect();
+		}
+
 		return true;
 	}
 }

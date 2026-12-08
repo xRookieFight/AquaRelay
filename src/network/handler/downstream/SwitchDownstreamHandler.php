@@ -25,49 +25,39 @@ declare(strict_types=1);
 namespace aquarelay\network\handler\downstream;
 
 use aquarelay\lang\TranslationFactory;
+use aquarelay\network\backend\BackendConnection;
 use aquarelay\network\protocol\PlayerRewriteUtils;
 use aquarelay\network\protocol\TransferCallback;
 use pocketmine\network\mcpe\protocol\DisconnectPacket;
-use pocketmine\network\mcpe\protocol\LevelChunkPacket;
-use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
-use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
 use pocketmine\network\mcpe\protocol\StartGamePacket;
 
 class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 {
-	public function handlePlayStatus(PlayStatusPacket $packet) : bool
+	public function shouldForwardUnhandled() : bool
 	{
-		if ($packet->status === PlayStatusPacket::PLAYER_SPAWN) {
-			$rewriteData = $this->getPlayer()->getRewriteData();
-
-			if ($rewriteData->transferCallback !== null && $rewriteData->transferCallback->getPhase() === TransferCallback::PHASE_2) {
-				$rewriteData->transferCallback->onDimChangeSuccess();
-			}
-			return true;
-		}
-		return true;
-	}
-
-	public function handleLevelChunk(LevelChunkPacket $packet) : bool
-	{
-		$rewriteData = $this->getPlayer()->getRewriteData();
-
-		if ($rewriteData->transferCallback !== null) {
-			$rewriteData->transferCallback->bufferPacket($packet);
-			return true;
-		}
 		return false;
 	}
 
-	public function handleNetworkChunkPublisherUpdate(NetworkChunkPublisherUpdatePacket $packet) : bool
+	public function interceptRaw(string $buffer, int $packetId) : bool
 	{
-		$rewriteData = $this->getPlayer()->getRewriteData();
+		if ($packetId === DisconnectPacket::NETWORK_ID) {
+			return false;
+		}
 
-		if ($rewriteData->transferCallback !== null) {
-			$rewriteData->transferCallback->bufferPacket($packet);
+		$transferCallback = $this->getPlayer()->getRewriteData()->transferCallback;
+		if ($transferCallback !== null) {
+			if (!$transferCallback->bufferRaw($buffer)) {
+				if ($this->connection !== null) {
+					$this->getPlayer()->onBackendLost($this->connection, 'Transfer packet buffer limit exceeded', true);
+				} else {
+					$transferCallback->onTransferFailed();
+				}
+			}
+
 			return true;
 		}
+
 		return false;
 	}
 
@@ -86,20 +76,16 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 		$rewriteData->yaw = $packet->yaw;
 
 		if (!$session->isConnected()) {
-			$player->getDownstream()?->disconnect();
+			$player->leaveBackends();
 			$player->disconnect(TranslationFactory::translate('player.transfer.disconnected'));
+
 			return true;
 		}
 
 		if ($rewriteData->transferCallback !== null && $rewriteData->transferCallback->getPhase() !== TransferCallback::PHASE_RESET) {
 			$session->getLogger()->warning('Aborted server transfer because player is already being transferred!');
+
 			return true;
-		}
-
-		$oldDownstream = $player->getDownstream();
-
-		if ($oldDownstream !== null && $oldDownstream !== $player->getDownstream()) {
-			$oldDownstream->disconnect();
 		}
 
 		foreach ($player->getBossbars() as $bossbarId) {
@@ -121,7 +107,6 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 		$player->clearScoreboards();
 
 		PlayerRewriteUtils::injectRemoveAllEffects($session, $rewriteData->entityId);
-
 		PlayerRewriteUtils::injectClearWeather($session);
 
 		PlayerRewriteUtils::injectGameMode($session, $packet->playerGamemode);
@@ -132,18 +117,26 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 		$oldDimension = $rewriteData->dimension;
 
 		$needsDimensionHop = $oldDimension === $targetDim;
-
 		$newDimension = $needsDimensionHop
 			? PlayerRewriteUtils::determineDimensionId($oldDimension, $targetDim)
 			: $targetDim;
 
-		$transferCallback = new TransferCallback($player, $targetDim);
+		$connection = $this->connection;
+		if (!$connection instanceof BackendConnection) {
+			$downstream = $player->getDownstream();
+			if (!$downstream instanceof BackendConnection) {
+				return true;
+			}
+			$connection = $downstream;
+		}
+
+		$transferCallback = new TransferCallback($player, $targetDim, $connection);
 		$rewriteData->transferCallback = $transferCallback;
 
 		$chunkRadiusPacket = new RequestChunkRadiusPacket();
 		$chunkRadiusPacket->radius = 8;
 		$chunkRadiusPacket->maxRadius = 8;
-		$player->getDownstream()?->sendGamePacket($chunkRadiusPacket);
+		$connection->sendGamePacket($chunkRadiusPacket);
 
 		$useFastTransfer = $player->getServer()->getConfig()->getMiscSettings()->getFastTransfer();
 
@@ -205,7 +198,6 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 			);
 
 			$transferCallback->onDimChangeSuccess();
-			$transferCallback->onDimChangeSuccess();
 		}
 
 		return true;
@@ -213,13 +205,18 @@ class SwitchDownstreamHandler extends AbstractDownstreamPacketHandler
 
 	public function handleDisconnect(DisconnectPacket $packet) : bool
 	{
-		$rewriteData = $this->getPlayer()->getRewriteData();
-		if ($rewriteData->transferCallback !== null) {
-			$rewriteData->transferCallback->onTransferFailed();
-			return true;
+		if ($this->connection !== null) {
+			$this->getPlayer()->onBackendDisconnectPacket($this->connection, $packet);
+		} else {
+			$rewriteData = $this->getPlayer()->getRewriteData();
+			if ($rewriteData->transferCallback !== null) {
+				$rewriteData->transferCallback->onTransferFailed();
+
+				return true;
+			}
+			$this->getPlayer()->tryFallbackOrDisconnect();
 		}
 
-		$this->getPlayer()->tryFallbackOrDisconnect();
 		return true;
 	}
 }

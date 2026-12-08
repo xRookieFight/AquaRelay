@@ -25,6 +25,7 @@ declare(strict_types=1);
 namespace aquarelay\network\handler\upstream;
 
 use aquarelay\lang\TranslationFactory;
+use aquarelay\server\ServerException;
 use aquarelay\utils\Colors;
 use pocketmine\network\mcpe\protocol\ClientCacheStatusPacket;
 use pocketmine\network\mcpe\protocol\LevelChunkPacket;
@@ -55,6 +56,7 @@ class UpstreamResourcePackHandler extends AbstractUpstreamPacketHandler
 	public function handleClientCacheStatus(ClientCacheStatusPacket $packet) : bool
 	{
 		$this->session->getLogger()->debug('Client cache status received: ' . ($packet->isEnabled() ? 'Supported' : 'Not Supported'));
+		$this->session->getPlayer()?->setCacheStatusPacket($packet);
 
 		return true;
 	}
@@ -178,9 +180,15 @@ class UpstreamResourcePackHandler extends AbstractUpstreamPacketHandler
 
 		$this->session->flushGamePacketQueue();
 
-		$backend = $this->session->getServer()->getServerManager()->select();
+		try {
+			$backend = $this->session->getServer()->getServerManager()->select();
+		} catch (ServerException) {
+			$this->session->disconnect(TranslationFactory::translate('proxy.backend.unavailable'), 'No backend servers available');
 
-		$this->session->getPlayer()->transferToBackend($backend);
+			return;
+		}
+
 		$this->session->setHandler(new UpstreamInGameHandler($this->session, $this->logger));
+		$this->session->getPlayer()->transferToBackend($backend);
 	}
 }

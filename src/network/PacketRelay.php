@@ -1,0 +1,174 @@
+<?php
+
+/*
+ *
+ *                            _____      _
+ *     /\                    |  __ \    | |
+ *    /  \   __ _ _   _  __ _| |__) |___| | __ _ _   _
+ *   / /\ \ / _` | | | |/ _` |  _  // _ \ |/ _` | | | |
+ *  / ____ \ (_| | |_| | (_| | | \ \  __/ | (_| | |_| |
+ * /_/    \_\__, |\__,_|\__,_|_|  \_\___|_|\__,_|\__, |
+ *               |_|                              |___/
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * @author AquaRelay Team
+ * @link https://www.aquarelay.dev/
+ *
+ */
+
+declare(strict_types=1);
+
+namespace aquarelay\network;
+
+use aquarelay\network\handler\downstream\AbstractDownstreamPacketHandler;
+use aquarelay\network\handler\upstream\AbstractUpstreamPacketHandler;
+use pmmp\encoding\ByteBufferReader;
+use pmmp\encoding\ByteBufferWriter;
+use pmmp\encoding\DataDecodeException;
+use pmmp\encoding\VarInt;
+use pocketmine\network\mcpe\protocol\DataPacket;
+use pocketmine\network\mcpe\protocol\PacketDecodeException;
+use pocketmine\network\mcpe\protocol\PacketHandlerDefaultImplTrait;
+use pocketmine\network\mcpe\protocol\PacketPool;
+use pocketmine\network\mcpe\protocol\ServerboundPacket;
+use function is_subclass_of;
+use function str_starts_with;
+
+/**
+ * Passes packets through a handler. Decoding is expensive, so only packets somebody is interested in get decoded, all
+ * the others are forwarded the way they came.
+ *
+ * @author xRookieFight
+ * @since 1.0.2
+ */
+final class PacketRelay
+{
+	/** @var array<class-string, array<int, true>> IDs of the packets a handler class cares about */
+	private static array $handledIds = [];
+
+	/** @var array<int, bool> */
+	private static array $serverbound = [];
+
+	private function __construct() {}
+
+	/**
+	 * Returns what has to be forwarded to the client, or null if there is nothing left to do.
+	 */
+	public static function toClient(string $buffer, AbstractDownstreamPacketHandler $handler, int $protocolId) : ?string
+	{
+		$id = self::readId($buffer);
+		if (!isset(self::getHandledIds($handler)[$id])) {
+			return $handler->shouldForwardUnhandled() ? $buffer : null;
+		}
+
+		try {
+			$packet = self::decode($buffer, $protocolId);
+		} catch (PacketDecodeException $e) {
+			if (!$handler->shouldForwardUnhandled()) {
+				throw $e;
+			}
+			$handler->getPlayer()->getNetworkSession()->getLogger()->debug('Could not decode backend packet, forwarding raw: ' . $e->getMessage());
+
+			return $buffer;
+		}
+
+		return $packet->handle($handler) ? null : $buffer;
+	}
+
+	/**
+	 * Returns what has to be forwarded to the backend, or null if there is nothing left to do.
+	 *
+	 * @throws PacketDecodeException if the client sent garbage
+	 */
+	public static function toBackend(string $buffer, AbstractUpstreamPacketHandler $handler, int $protocolId) : ?string
+	{
+		$id = self::readId($buffer);
+		// clients have no business sending packets only a server may send, such as a transfer
+		if (!self::isServerbound($id)) {
+			return null;
+		}
+		if (isset(self::getHandledIds($handler)[$id]) && self::decode($buffer, $protocolId)->handle($handler)) {
+			return null;
+		}
+
+		return $handler->shouldForwardUnhandled() ? $buffer : null;
+	}
+
+	/**
+	 * @throws PacketDecodeException
+	 */
+	public static function readId(string $buffer) : int
+	{
+		try {
+			return VarInt::unpackUnsignedInt($buffer) & DataPacket::PID_MASK;
+		} catch (DataDecodeException $e) {
+			throw PacketDecodeException::wrap($e, 'Invalid packet header');
+		}
+	}
+
+	/**
+	 * @throws PacketDecodeException
+	 */
+	public static function decode(string $buffer, int $protocolId) : DataPacket
+	{
+		$packet = PacketPool::getInstance()->getPacketById(self::readId($buffer));
+		if (!$packet instanceof DataPacket) {
+			throw new PacketDecodeException('Unknown packet');
+		}
+
+		try {
+			$packet->decode(new ByteBufferReader($buffer), $protocolId);
+		} catch (PacketDecodeException $e) {
+			throw $e;
+		} catch (\Throwable $e) {
+			// enums and such throw whatever they like
+			throw new PacketDecodeException($packet->getName() . ': ' . $e->getMessage(), 0, $e);
+		}
+
+		return $packet;
+	}
+
+	public static function encode(DataPacket $packet, int $protocolId) : string
+	{
+		$writer = new ByteBufferWriter();
+		$packet->encode($writer, $protocolId);
+
+		return $writer->getData();
+	}
+
+	private static function isServerbound(int $id) : bool
+	{
+		return self::$serverbound[$id] ??= PacketPool::getInstance()->getPacketById($id) instanceof ServerboundPacket;
+	}
+
+	/**
+	 * Every handler method that doesn't come from the library's default implementation counts.
+	 *
+	 * @return array<int, true>
+	 */
+	private static function getHandledIds(AbstractDownstreamPacketHandler|AbstractUpstreamPacketHandler $handler) : array
+	{
+		if (isset(self::$handledIds[$handler::class])) {
+			return self::$handledIds[$handler::class];
+		}
+
+		$defaults = (new \ReflectionClass(PacketHandlerDefaultImplTrait::class))->getFileName();
+		$ids = [];
+		foreach ((new \ReflectionClass($handler))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+			if (!str_starts_with($method->getName(), 'handle') || $method->getFileName() === $defaults) {
+				continue;
+			}
+			$type = ($method->getParameters()[0] ?? null)?->getType();
+			$class = $type instanceof \ReflectionNamedType ? $type->getName() : '';
+			if (is_subclass_of($class, DataPacket::class)) {
+				$ids[$class::NETWORK_ID] = true;
+			}
+		}
+
+		return self::$handledIds[$handler::class] = $ids;
+	}
+}

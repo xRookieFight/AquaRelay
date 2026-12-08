@@ -24,28 +24,27 @@ declare(strict_types=1);
 
 namespace aquarelay\network;
 
+use aquarelay\server\BackendServer;
 use pocketmine\network\mcpe\protocol\DataPacket;
 
 /**
- * The connection between the proxy and the backend server a player is on.
+ * The proxy's connection to one backend server, regardless of which transport carries it.
  */
 interface BackendClient
 {
+	public function getServer() : BackendServer;
+
 	public function connect() : void;
 
 	/**
-	 * Returns whether the login on the backend is done. Packets sent before that are queued.
+	 * Returns whether the login handshake is done and game packets can be forwarded.
 	 */
 	public function isConnected() : bool;
 
 	public function sendGamePacket(DataPacket $packet) : void;
 
-	public function tick() : void;
-
 	/**
-	 * Drops the connection without telling the player about it.
+	 * Leaves the backend without telling the player about it.
 	 */
 	public function close() : void;
-
-	public function disconnect() : void;
 }

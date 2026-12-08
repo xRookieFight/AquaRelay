@@ -36,33 +36,27 @@ use aquarelay\network\handler\upstream\UpstreamHandshakeHandler;
 use aquarelay\network\handler\upstream\UpstreamLoginHandler;
 use aquarelay\network\handler\upstream\UpstreamPreLoginHandler;
 use aquarelay\network\handler\upstream\UpstreamResourcePackHandler;
-use aquarelay\network\nethernet\client\BackendNetherClient;
-use aquarelay\network\raklib\client\BackendRakClient;
 use aquarelay\player\Player;
 use aquarelay\ProxyServer;
-use pmmp\encoding\ByteBufferReader;
 use pmmp\encoding\ByteBufferWriter;
 use pocketmine\network\mcpe\protocol\ClientboundCloseFormPacket;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
-use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\DisconnectPacket;
 use pocketmine\network\mcpe\protocol\ModalFormRequestPacket;
 use pocketmine\network\mcpe\protocol\PacketDecodeException;
-use pocketmine\network\mcpe\protocol\PacketPool;
 use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\serializer\PacketBatch;
-use pocketmine\network\mcpe\protocol\ServerboundPacket;
 use pocketmine\network\mcpe\protocol\ServerToClientHandshakePacket;
 use pocketmine\network\mcpe\protocol\SetTitlePacket;
 use pocketmine\network\mcpe\protocol\TextPacket;
 use pocketmine\network\mcpe\protocol\ToastRequestPacket;
 use raklib\generic\DisconnectReason;
-use raklib\utils\InternetAddress;
 use function count;
 use function json_encode;
 use function microtime;
 use function random_bytes;
+use function strlen;
 use const JSON_THROW_ON_ERROR;
 
 class NetworkSession
@@ -70,8 +64,12 @@ class NetworkSession
 	private const BATCH_COMPRESSION_NONE = "\xff";
 	private const BATCH_COMPRESSION_ZLIB = "\x00";
 	private const CLOSE_DELAY_TICKS = 20;
+	/** Bigger than any batch a server sends on its own, only packets that piled up reach it. */
+	private const MAX_BATCH_SIZE = 2 * 1024 * 1024;
 	/** @var string[] */
 	private array $sendBuffer = [];
+	private int $sendBufferSize = 0;
+	private int $batchDepth = 0;
 	private ?bool $enableCompression = null;
 	private ?EncryptionContext $encryptionContext = null;
 	private ?int $protocolId = null;
@@ -89,7 +87,6 @@ class NetworkSession
 	public function __construct(
 		private readonly ProxyServer           $server,
 		private readonly NetworkSessionManager $manager,
-		private readonly PacketPool            $packetPool,
 		private readonly PacketSender          $sender,
 		private readonly string                $ip,
 		private readonly int                   $port,
@@ -167,13 +164,42 @@ class NetworkSession
 			if ($this->encryptionContext !== null) {
 				$payload = $this->encryptionContext->decrypt($payload);
 			}
-			foreach (PacketBatchDecoder::decodeRaw($payload, $this->enableCompression !== null) as $buffer) {
+			$compressed = $this->enableCompression !== null;
+			$packets = [];
+			foreach (PacketBatchDecoder::decodeRaw($payload, $compressed) as $buffer) {
 				if ($this->rateLimiter?->consume(microtime(true)) === false) {
 					throw new PacketHandlingException('Too many packets');
 				}
+				$packets[] = $buffer;
 				$this->processSinglePacket($buffer);
 			}
+			if ($compressed) {
+				$this->player?->flushBackend($packets, $payload);
+			}
 		});
+	}
+
+	/**
+	 * Everything sent to the client or to the backend meanwhile leaves in one batch.
+	 *
+	 * @param \Closure() : void $action
+	 */
+	public function batch(\Closure $action) : void
+	{
+		++$this->batchDepth;
+		try {
+			$action();
+		} finally {
+			if (--$this->batchDepth === 0) {
+				$this->flushGamePacketQueue();
+				$this->player?->flushBackend();
+			}
+		}
+	}
+
+	public function isBatching() : bool
+	{
+		return $this->batchDepth > 0;
 	}
 
 	/**
@@ -188,7 +214,7 @@ class NetworkSession
 		}
 
 		try {
-			$action();
+			$this->batch($action);
 		} catch (PacketHandlingException | PacketDecodeException | EncryptionException $e) {
 			$this->logger->error("Bad packet: " . $e->getMessage());
 			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'), "Bad packet");
@@ -196,31 +222,6 @@ class NetworkSession
 			$this->logger->logException($e);
 			$this->disconnect(TranslationFactory::translate('session.login.corrupt_packet'), "Internal error");
 		}
-	}
-
-	/**
-	 * @param TransportType|null $transport null picks the one that fits the version of the player
-	 */
-	public function connectBackendTo(string $ip, int $port, ?TransportType $transport = null) : void
-	{
-		$player = $this->player;
-		if ($player === null) return;
-
-		$transport ??= TransportType::fromProtocol($this->getProtocolId());
-
-		$this->getLogger()->debug("Connecting to $ip:$port over $transport->value...");
-
-		$player->getDownstream()?->close();
-
-		$backend = match ($transport) {
-			TransportType::RAKNET => new BackendRakClient(new InternetAddress($ip, $port, 4), $player),
-			TransportType::NETHERNET => new BackendNetherClient($ip, $port, $this->server->getNetherNetClientManager(), $player)
-		};
-
-		$player->setDownstream($backend);
-		$player->sendCacheStatus();
-
-		$backend->connect();
 	}
 
 	public function setProtocolId(int $protocolId) : void
@@ -242,23 +243,41 @@ class NetworkSession
 
 		$this->addToSendBuffer($payload);
 
-		if ($immediate) {
+		if ($immediate && !$this->isBatching()) {
 			$this->flushGamePacketQueue();
 		}
 	}
 
-	public function flushGamePacketQueue() : void
+	/**
+	 * Sends the queued packets in one batch.
+	 *
+	 * @param string[]|null $batch   packets of a batch from the backend
+	 * @param string        $payload the same batch as the backend sent it, it is reused if nothing in it has changed
+	 */
+	public function flushGamePacketQueue(?array $batch = null, string $payload = '') : void
 	{
 		if (count($this->sendBuffer) > 0) {
-			$stream = new ByteBufferWriter();
-			PacketBatch::encodeRaw($stream, $this->sendBuffer);
-			$batchData = $stream->getData();
+			$packets = $this->sendBuffer;
 			$this->sendBuffer = [];
+			$this->sendBufferSize = 0;
 
-			if ($this->enableCompression === null) {
-				$finalPayload = $batchData;
+			if (
+				$packets === $batch
+				&& $this->enableCompression === true
+				&& $payload !== ''
+				&& ($payload[0] === self::BATCH_COMPRESSION_ZLIB || $payload[0] === self::BATCH_COMPRESSION_NONE)
+			) {
+				$finalPayload = $payload;
 			} else {
-				$finalPayload = $this->enableCompression ? self::BATCH_COMPRESSION_ZLIB . ZlibCompressor::getInstance()->compress($batchData) : self::BATCH_COMPRESSION_NONE . $batchData;
+				$stream = new ByteBufferWriter();
+				PacketBatch::encodeRaw($stream, $packets);
+				$batchData = $stream->getData();
+
+				if ($this->enableCompression === null) {
+					$finalPayload = $batchData;
+				} else {
+					$finalPayload = $this->enableCompression ? self::BATCH_COMPRESSION_ZLIB . ZlibCompressor::getInstance()->compress($batchData) : self::BATCH_COMPRESSION_NONE . $batchData;
+				}
 			}
 
 			try {
@@ -276,12 +295,17 @@ class NetworkSession
 
 	public function enableCompression() : void
 	{
+		$this->flushGamePacketQueue();
 		$this->enableCompression = true;
 	}
 
 	public function addToSendBuffer(string $buffer) : void
 	{
 		$this->sendBuffer[] = $buffer;
+		$this->sendBufferSize += strlen($buffer);
+		if ($this->sendBufferSize >= self::MAX_BATCH_SIZE) {
+			$this->flushGamePacketQueue();
+		}
 	}
 
 	/**
@@ -296,6 +320,7 @@ class NetworkSession
 			return;
 		}
 		$this->sendDataPacket(DisconnectPacket::create(DisconnectReason::CLIENT_DISCONNECT, $reason, ''));
+		$this->flushGamePacketQueue();
 		$this->closeLater($logReason ?? $reason);
 		$this->removePlayer();
 	}
@@ -332,6 +357,7 @@ class NetworkSession
 	{
 		$this->logger->info("Login rejected: $reason");
 		$this->sendDataPacket(PlayStatusPacket::create($status));
+		$this->flushGamePacketQueue();
 		$this->closeLater($reason);
 	}
 
@@ -352,6 +378,7 @@ class NetworkSession
 		$key = EncryptionUtils::deriveSharedKey($salt, $clientKey);
 
 		$this->sendDataPacket(ServerToClientHandshakePacket::create(EncryptionUtils::createHandshakeJwt($salt)));
+		$this->flushGamePacketQueue();
 		$this->encryptionContext = EncryptionContext::fakeGCM($key);
 		$this->setHandler(new UpstreamHandshakeHandler($this, $this->server->getLogger()));
 	}
@@ -481,16 +508,11 @@ class NetworkSession
 			return;
 		}
 
-		$packet = $this->packetPool->getPacket($buffer);
-		// clients have no business sending packets only a server may send, such as a transfer
-		if (!$packet instanceof DataPacket || !$packet instanceof ServerboundPacket) {
-			return;
-		}
-		$packet->decode(new ByteBufferReader($buffer), $this->getProtocolId());
+		$forward = PacketRelay::toBackend($buffer, $handler, $this->getProtocolId());
 
 		// the handler is gone if it rejected the player
-		if (!$packet->handle($handler) && $this->handler !== null && $this->handler->shouldForwardUnhandled()) {
-			$this->player?->sendToBackend($packet);
+		if ($forward !== null && $this->handler !== null) {
+			$this->player?->forwardToBackend($forward);
 		}
 	}
 
@@ -517,7 +539,7 @@ class NetworkSession
 		$event = new PlayerQuitEvent($player);
 		$event->call();
 
-		$player->getDownstream()?->disconnect();
+		$player->leaveBackends();
 	}
 
 	public function getLogger() : \PrefixedLogger

@@ -1,0 +1,155 @@
+<?php
+
+/*
+ *
+ *                            _____      _
+ *     /\                    |  __ \    | |
+ *    /  \   __ _ _   _  __ _| |__) |___| | __ _ _   _
+ *   / /\ \ / _` | | | |/ _` |  _  // _ \ |/ _` | | | |
+ *  / ____ \ (_| | |_| | (_| | | \ \  __/ | (_| | |_| |
+ * /_/    \_\__, |\__,_|\__,_|_|  \_\___|_|\__,_|\__, |
+ *               |_|                              |___/
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * @author AquaRelay Team
+ * @link https://www.aquarelay.dev/
+ *
+ */
+
+declare(strict_types=1);
+
+namespace aquarelay\network\backend;
+
+use pmmp\thread\Thread;
+use pocketmine\snooze\SleeperHandler;
+use pocketmine\snooze\SleeperHandlerEntry;
+
+/**
+ * The main thread's side of a backend thread, which starts with the first connection.
+ *
+ * @author xRookieFight
+ * @since 1.0.2
+ */
+final class BackendTransport
+{
+	private readonly SleeperHandlerEntry $sleeperEntry;
+	private ?BackendThread $thread = null;
+	private bool $shuttingDown = false;
+
+	/** @var array<int, BackendConnection> */
+	private array $connections = [];
+	private int $nextId = 1;
+
+	/**
+	 * @param \Closure(SleeperHandlerEntry) : BackendThread $createThread
+	 */
+	public function __construct(
+		SleeperHandler $sleeper,
+		private readonly \Closure $createThread,
+		private readonly ?\Logger $logger = null
+	) {
+		$this->sleeperEntry = $sleeper->addNotifier($this->processEvents(...));
+	}
+
+	/**
+	 * Returns the ID of the new connection.
+	 */
+	public function open(BackendConnection $connection, string $host, int $port) : int
+	{
+		$id = $this->nextId++;
+		$this->connections[$id] = $connection;
+		$this->getThread()->command(BackendMessage::connect($id, $host, $port));
+
+		return $id;
+	}
+
+	public function send(int $connectionId, string $payload) : void
+	{
+		if (isset($this->connections[$connectionId])) {
+			$this->thread?->command(new BackendMessage(BackendMessage::PACKET, $connectionId, $payload));
+		}
+	}
+
+	/**
+	 * Hangs up after everything that was sent before has arrived.
+	 */
+	public function close(int $connectionId) : void
+	{
+		if (isset($this->connections[$connectionId])) {
+			unset($this->connections[$connectionId]);
+			$this->thread?->command(new BackendMessage(BackendMessage::CLOSE, $connectionId));
+		}
+	}
+
+	public function shutdown() : void
+	{
+		$this->shuttingDown = true;
+		$this->connections = [];
+		$this->thread?->command(new BackendMessage(BackendMessage::SHUTDOWN, 0));
+		$this->thread?->join();
+		$this->thread = null;
+	}
+
+	private function getThread() : BackendThread
+	{
+		if ($this->thread === null) {
+			$this->shuttingDown = false;
+			$this->thread = ($this->createThread)($this->sleeperEntry);
+			$this->thread->start(Thread::INHERIT_NONE);
+		}
+
+		return $this->thread;
+	}
+
+	private function processEvents() : void
+	{
+		$thread = $this->thread;
+		if ($thread === null) {
+			return;
+		}
+
+		// checked first, so that the last events of a dying thread still get through
+		$finished = $thread->isFinished();
+
+		while (($event = $thread->readEvent()) !== null) {
+			$connection = $this->connections[$event->connectionId] ?? null;
+			switch ($event->type) {
+				case BackendMessage::OPEN:
+					$connection?->onOpen();
+					break;
+				case BackendMessage::PACKET:
+					$connection?->onPayload($event->data);
+					break;
+				case BackendMessage::CLOSE:
+					unset($this->connections[$event->connectionId]);
+					$connection?->onClose($event->data);
+					break;
+			}
+		}
+
+		if ($finished) {
+			$crash = $thread->getCrashMessage();
+			$thread->join();
+			$this->thread = null;
+
+			if (!$this->shuttingDown) {
+				$reason = $crash !== null
+					? "Backend thread crashed: $crash"
+					: 'Backend thread stopped unexpectedly';
+				$this->logger?->error($reason);
+			} else {
+				$reason = 'The connection thread stopped';
+			}
+
+			$connections = $this->connections;
+			$this->connections = [];
+			foreach ($connections as $connection) {
+				$connection->onClose($reason);
+			}
+		}
+	}
+}

@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace aquarelay\network\handler\downstream;
 
+use aquarelay\network\backend\BackendConnection;
 use aquarelay\player\Player;
 use aquarelay\utils\MainLogger;
 use pocketmine\network\mcpe\protocol\PacketHandlerDefaultImplTrait;
@@ -35,7 +36,8 @@ abstract class AbstractDownstreamPacketHandler implements PacketHandlerInterface
 
 	public function __construct(
 		protected Player $player,
-		protected MainLogger $logger
+		protected MainLogger $logger,
+		protected ?BackendConnection $connection = null
 	) {
 		// NOOP
 	}
@@ -45,9 +47,22 @@ abstract class AbstractDownstreamPacketHandler implements PacketHandlerInterface
 		return $this->player;
 	}
 
+	public function getConnection() : ?BackendConnection
+	{
+		return $this->connection;
+	}
+
 	public function shouldForwardUnhandled() : bool
 	{
 		return true;
+	}
+
+	/**
+	 * Called before decoding a backend packet. Return true to consume the raw buffer without decoding or forwarding it.
+	 */
+	public function interceptRaw(string $buffer, int $packetId) : bool
+	{
+		return false;
 	}
 
 	public function setUp() : void {}

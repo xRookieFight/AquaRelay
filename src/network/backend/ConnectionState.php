@@ -22,23 +22,19 @@
 
 declare(strict_types=1);
 
-namespace aquarelay\network\handler\downstream;
+namespace aquarelay\network\backend;
 
-use pocketmine\network\mcpe\protocol\ResourcePackClientResponsePacket;
-use pocketmine\network\mcpe\protocol\ResourcePacksInfoPacket;
-
-class DownstreamResourcePackHandler extends AbstractDownstreamPacketHandler
+/**
+ * How far the login on a backend is.
+ *
+ * @author xRookieFight
+ * @since 1.0.2
+ */
+enum ConnectionState
 {
-	public function handleResourcePacksInfo(ResourcePacksInfoPacket $packet) : bool
-	{
-		$pk = ResourcePackClientResponsePacket::create(
-			ResourcePackClientResponsePacket::STATUS_COMPLETED,
-			[]
-		);
-
-		$this->getPlayer()->sendToBackend($pk);
-
-		$this->getPlayer()->setHandler(new DownstreamInGameHandler($this->getPlayer(), $this->logger));
-		return false;
-	}
+	case CONNECTING;
+	case NETWORK_SETTINGS;
+	case LOGIN_SENT; // waiting to see whether the backend starts an encryption handshake
+	case LOGGED_IN;
+	case CLOSED;
 }

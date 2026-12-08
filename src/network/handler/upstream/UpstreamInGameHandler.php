@@ -28,6 +28,7 @@ use aquarelay\event\default\player\PlayerChatEvent;
 use pocketmine\network\mcpe\protocol\AnimatePacket;
 use pocketmine\network\mcpe\protocol\ClientCacheStatusPacket;
 use pocketmine\network\mcpe\protocol\CommandRequestPacket;
+use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\InteractPacket;
 use pocketmine\network\mcpe\protocol\MobEquipmentPacket;
 use pocketmine\network\mcpe\protocol\ModalFormResponsePacket;
@@ -65,6 +66,17 @@ class UpstreamInGameHandler extends AbstractUpstreamPacketHandler
 		return $runtimeId;
 	}
 
+	private function forwardIfRewritten(DataPacket $packet, int $original, int $rewritten) : bool
+	{
+		if ($rewritten !== $original) {
+			$this->session->getPlayer()?->sendToBackend($packet);
+
+			return true;
+		}
+
+		return false;
+	}
+
 	public function shouldForwardUnhandled() : bool
 	{
 		return true;
@@ -72,44 +84,66 @@ class UpstreamInGameHandler extends AbstractUpstreamPacketHandler
 
 	public function handleMovePlayer(MovePlayerPacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleAnimate(AnimatePacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleMobEquipment(MobEquipmentPacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleSetLocalPlayerAsInitialized(SetLocalPlayerAsInitializedPacket $packet) : bool
 	{
-		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($packet->actorRuntimeId);
-		return false;
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleInteract(InteractPacket $packet) : bool
 	{
-		$packet->targetActorRuntimeId = $this->rewriteClientRuntimeId($packet->targetActorRuntimeId);
-		return false;
+		$original = $packet->targetActorRuntimeId;
+		$packet->targetActorRuntimeId = $this->rewriteClientRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->targetActorRuntimeId);
 	}
 
 	public function handleText(TextPacket $packet) : bool
 	{
-		$event = new PlayerChatEvent($this->session->getPlayer(), $packet->message);
-		$event->call();
+		$player = $this->session->getPlayer();
+		if ($player === null) {
+			return true;
+		}
 
-		$packet->message = $event->getMessage();
+		$original = $packet->message;
+		$event = new PlayerChatEvent($player, $packet->message);
+		$event->call();
 
 		if ($event->isCancelled()) {
 			return true;
 		}
+
+		if ($event->getMessage() !== $original) {
+			$packet->message = $event->getMessage();
+			$player->sendToBackend($packet);
+
+			return true;
+		}
+
 		return false;
 	}
 
@@ -143,6 +177,7 @@ class UpstreamInGameHandler extends AbstractUpstreamPacketHandler
 
 			$commandMap->dispatch($player, $commandName . (count($args) > 0 ? " " : "") . implode(" ", $args));
 		}
+
 		return true;
 	}
 
@@ -164,12 +199,17 @@ class UpstreamInGameHandler extends AbstractUpstreamPacketHandler
 				return $rewriteData->transferCallback->onDimChangeSuccess();
 			}
 		}
-		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($packet->actorRuntimeId);
-		return false;
+
+		$original = $packet->actorRuntimeId;
+		$packet->actorRuntimeId = $this->rewriteClientRuntimeId($original);
+
+		return $this->forwardIfRewritten($packet, $original, $packet->actorRuntimeId);
 	}
 
 	public function handleClientCacheStatus(ClientCacheStatusPacket $packet) : bool
 	{
+		$this->session->getPlayer()?->setCacheStatusPacket($packet);
+
 		return true;
 	}
 }

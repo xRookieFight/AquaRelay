@@ -28,12 +28,14 @@ use aquarelay\command\sender\CommandSender;
 use aquarelay\form\Form;
 use aquarelay\form\FormValidationException;
 use aquarelay\lang\TranslationFactory;
+use aquarelay\network\backend\BackendConnection;
+use aquarelay\network\backend\DisconnectClassifier;
+use aquarelay\network\backend\FallbackTracker;
 use aquarelay\network\BackendClient;
 use aquarelay\network\handler\downstream\AbstractDownstreamPacketHandler;
-use aquarelay\network\handler\downstream\DownstreamResourcePackHandler;
-use aquarelay\network\handler\downstream\SwitchDownstreamResourcePackHandler;
 use aquarelay\network\NetworkSession;
 use aquarelay\network\protocol\RewriteData;
+use aquarelay\network\TransportType;
 use aquarelay\permission\PermissionHolder;
 use aquarelay\ProxyServer;
 use aquarelay\server\BackendServer;
@@ -43,11 +45,12 @@ use aquarelay\utils\Utils;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\ClientCacheStatusPacket;
 use pocketmine\network\mcpe\protocol\DataPacket;
+use pocketmine\network\mcpe\protocol\DisconnectPacket;
 use pocketmine\network\mcpe\protocol\LoginPacket;
-use pocketmine\network\mcpe\protocol\TransferPacket;
-use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
 use function get_class;
+use function microtime;
+use function trim;
 
 class Player implements CommandSender, PermissionHolder
 {
@@ -55,6 +58,8 @@ class Player implements CommandSender, PermissionHolder
 	protected UuidInterface $uuid;
 	protected string $xuid = '';
 	private ?BackendClient $downstreamConnection = null;
+	private ?BackendConnection $pendingConnection = null;
+	private bool $pendingIsTransfer = false;
 	private ?BackendServer $backendServer = null;
 	private ?AbstractDownstreamPacketHandler $handler = null;
 	protected int $formIdCounter = 0;
@@ -63,6 +68,8 @@ class Player implements CommandSender, PermissionHolder
 	protected array $forms = [];
 
 	private RewriteData $rewriteData;
+	private FallbackTracker $fallbackTracker;
+	private bool $hasJoined = false;
 
 	/** @var int[] */
 	private array $entities = [];
@@ -78,13 +85,11 @@ class Player implements CommandSender, PermissionHolder
 		private readonly NetworkSession $upstreamSession,
 		private readonly LoginData $loginData,
 		private readonly LoginPacket $loginPacket
-	)
-	{
+	) {
 		$this->xuid = $loginData->xuid;
 		$this->uuid = $loginData->uuid;
 		$this->rewriteData = new RewriteData();
-
-		$this->setHandler(new DownstreamResourcePackHandler($this, $this->proxyServer->getLogger()));
+		$this->fallbackTracker = new FallbackTracker();
 	}
 
 	public function getLoginPacket() : LoginPacket
@@ -101,9 +106,33 @@ class Player implements CommandSender, PermissionHolder
 	{
 		if ($this->downstreamConnection === null) {
 			$this->upstreamSession->getLogger()->debug('Cannot send packet to backend: downstream connection is null');
+
 			return;
 		}
 		$this->downstreamConnection->sendGamePacket($packet);
+	}
+
+	/**
+	 * Forwards an encoded packet buffer to the active backend.
+	 */
+	public function forwardToBackend(string $buffer) : void
+	{
+		if ($this->downstreamConnection instanceof BackendConnection) {
+			$this->downstreamConnection->sendRaw($buffer);
+		}
+	}
+
+	/**
+	 * Flushes queued packets to the active backend (reusing an unchanged client batch when possible) and any pending backend.
+	 *
+	 * @param string[]|null $batch
+	 */
+	public function flushBackend(?array $batch = null, string $payload = '') : void
+	{
+		if ($this->downstreamConnection instanceof BackendConnection) {
+			$this->downstreamConnection->flush($batch, $payload);
+		}
+		$this->pendingConnection?->flush();
 	}
 
 	public function getNetworkSession() : NetworkSession
@@ -131,6 +160,11 @@ class Player implements CommandSender, PermissionHolder
 		return $this->downstreamConnection;
 	}
 
+	public function getPendingDownstream() : ?BackendConnection
+	{
+		return $this->pendingConnection;
+	}
+
 	public function getUuid() : UuidInterface
 	{
 		return $this->uuid;
@@ -139,6 +173,16 @@ class Player implements CommandSender, PermissionHolder
 	public function getXuid() : string
 	{
 		return $this->xuid;
+	}
+
+	public function hasJoined() : bool
+	{
+		return $this->hasJoined;
+	}
+
+	public function markJoined() : void
+	{
+		$this->hasJoined = true;
 	}
 
 	public function sendCacheStatus() : void
@@ -157,9 +201,17 @@ class Player implements CommandSender, PermissionHolder
 		$this->cacheStatusPacket = $packet;
 	}
 
+	public function getCacheStatusPacket() : ?ClientCacheStatusPacket
+	{
+		return $this->cacheStatusPacket;
+	}
+
 	public function setHandler(AbstractDownstreamPacketHandler $handler) : void
 	{
 		$this->handler = $handler;
+		if ($this->downstreamConnection instanceof BackendConnection) {
+			$this->downstreamConnection->setHandler($handler);
+		}
 	}
 
 	public function handleBackendPacket(DataPacket $packet) : void
@@ -220,27 +272,30 @@ class Player implements CommandSender, PermissionHolder
 	 *
 	 * @throws \JsonException
 	 */
-	public function sendForm(Form $form) : void{
+	public function sendForm(Form $form) : void
+	{
 		$id = $this->formIdCounter++;
 		$this->getNetworkSession()->onFormSent($id, $form);
 		$this->forms[$id] = $form;
 	}
 
-	public function onFormSubmit(int $formId, mixed $responseData) : bool{
-		if(!isset($this->forms[$formId])){
+	public function onFormSubmit(int $formId, mixed $responseData) : bool
+	{
+		if (!isset($this->forms[$formId])) {
 			$this->getServer()->getLogger()->debug("Got unexpected response for form $formId");
+
 			return false;
 		}
 
-		try{
+		try {
 			$this->forms[$formId]->handleResponse($this, $responseData);
-		}catch(FormValidationException $e){
-			$this->getServer()->getLogger()->critical("Failed to validate form " . get_class($this->forms[$formId]) . ": " . $e->getMessage());
+		} catch (FormValidationException $e) {
+			$this->getServer()->getLogger()->critical('Failed to validate form ' . get_class($this->forms[$formId]) . ': ' . $e->getMessage());
 			$this->getServer()->getLogger()->logException($e);
-		}catch(\Throwable $e){
-			$this->getServer()->getLogger()->error("Unhandled exception in form " . get_class($this->forms[$formId]) . ": " . $e->getMessage());
+		} catch (\Throwable $e) {
+			$this->getServer()->getLogger()->error('Unhandled exception in form ' . get_class($this->forms[$formId]) . ': ' . $e->getMessage());
 			$this->getServer()->getLogger()->logException($e);
-		}finally{
+		} finally {
 			unset($this->forms[$formId]);
 		}
 
@@ -251,76 +306,251 @@ class Player implements CommandSender, PermissionHolder
 	 * @internal
 	 * Returns whether the server is waiting for a response for a form with the given ID.
 	 */
-	public function hasPendingForm(int $formId) : bool{
+	public function hasPendingForm(int $formId) : bool
+	{
 		return isset($this->forms[$formId]);
 	}
 
 	/**
 	 * Closes the current viewing form and forms in queue.
 	 */
-	public function closeAllForms() : void{
+	public function closeAllForms() : void
+	{
 		$this->getNetworkSession()->onCloseAllForms();
 	}
 
-	public function disconnect(?string $reason = null) : void
+	public function disconnect(?string $reason = null, ?string $logReason = null) : void
 	{
-		$this->upstreamSession->disconnect($reason ?? TranslationFactory::translate('player.disconnect.default'));
+		$this->upstreamSession->disconnect($reason ?? TranslationFactory::translate('player.disconnect.default'), $logReason);
+	}
+
+	/**
+	 * Returns false while a dimension change from an earlier transfer is still in progress.
+	 */
+	public function canSwitchServer() : bool
+	{
+		return $this->rewriteData->transferCallback === null;
+	}
+
+	/**
+	 * Promotes a pending backend connection to active and closes the previous backend connection.
+	 */
+	public function activateConnection(BackendConnection $connection) : void
+	{
+		$old = $this->downstreamConnection;
+		$this->downstreamConnection = $connection;
+		if ($this->pendingConnection === $connection) {
+			$this->pendingConnection = null;
+			$this->pendingIsTransfer = false;
+		}
+		$this->backendServer = $connection->getServer();
+		$this->fallbackTracker->clear($connection->getServer()->getName());
+
+		if ($old !== null && $old !== $connection) {
+			$old->close();
+		}
+	}
+
+	/**
+	 * Resumes any pending backend connection that had to wait for a dimension change to finish.
+	 */
+	public function onTransferCompleted() : void
+	{
+		if ($this->pendingConnection !== null && !$this->pendingConnection->isClosed()) {
+			$this->pendingConnection->resume();
+		}
+	}
+
+	/**
+	 * Closes both active and pending backend connections.
+	 */
+	public function leaveBackends() : void
+	{
+		$pending = $this->pendingConnection;
+		$active = $this->downstreamConnection;
+		$this->pendingConnection = null;
+		$this->pendingIsTransfer = false;
+		$this->downstreamConnection = null;
+		$this->rewriteData->transferCallback = null;
+
+		$pending?->close();
+		$active?->close();
 	}
 
 	public function transferToBackend(BackendServer $server) : void
 	{
-		if ($this->backendServer?->getName() === $server->getName()) {
+		if (!$this->upstreamSession->isConnected()) {
 			return;
 		}
 
-		$this->backendServer = $server;
-
-		if ($this->rewriteData->entityId !== 0) { //
-			$this->setHandler(new SwitchDownstreamResourcePackHandler($this, $this->proxyServer->getLogger()));
-		} else {
-			$this->setHandler(new DownstreamResourcePackHandler($this, $this->proxyServer->getLogger()));
+		if ($this->backendServer?->getName() === $server->getName() && $this->downstreamConnection !== null && $this->pendingConnection === null) {
+			return;
 		}
 
-		$this->upstreamSession->connectBackendTo($server->getAddress(), $server->getPort(), $server->getTransport());
-		$this->getNetworkSession()->getLogger()->info("Transferring to server: {$server->getName()}");
+		if ($this->pendingConnection?->getServer()->getName() === $server->getName() && !$this->pendingConnection->isClosed()) {
+			return;
+		}
+
+		$this->fallbackTracker->clear($server->getName());
+		$this->startBackendConnection($server, $this->downstreamConnection !== null);
 	}
 
-	public function tryFallbackOrDisconnect() : void
-	{
-		$serverManager = $this->getServer()->getServerManager();
-		$reason = TranslationFactory::translate("proxy.backend.read_error", [Uuid::uuid4()->toString()]);
-
-		try {
-			$fallback = $serverManager->select();
-		} catch (ServerException) {
-			$this->getNetworkSession()->getLogger()->warning("Backend '{$this->getBackendServer()?->getName()}' down, disconnecting");
-			$this->disconnect($reason);
-			return;
-		}
-
-		if (!$fallback->isOnline()) {
-			$this->getNetworkSession()->getLogger()->warning("Backend '{$this->getBackendServer()?->getName()}' down, disconnecting");
-			$this->disconnect($reason);
-			return;
-		}
-
-		if ($this->getBackendServer()?->getName() === $fallback->getName()) {
-			$this->getNetworkSession()->getLogger()->warning("Backend '{$fallback->getName()}' down, disconnecting");
-			$this->disconnect($reason);
-			return;
-		}
-
-		$this->transfer($fallback);
-	}
-
+	/**
+	 * Moves the player to another backend inside the proxy without sending a TransferPacket to the client.
+	 */
 	public function transfer(BackendServer $server) : void
 	{
-		$this->sendDataPacket(TransferPacket::create(
-			$server->getAddress(),
-			$server->getPort(),
-			false,
-			null
-		));
+		$this->transferToBackend($server);
+	}
+
+	/**
+	 * Selects an available fallback backend and connects to it inside the proxy, or disconnects cleanly if none remain.
+	 */
+	public function tryFallbackOrDisconnect(?BackendServer $failed = null, ?string $reason = null) : void
+	{
+		if (!$this->upstreamSession->isConnected()) {
+			return;
+		}
+
+		$failedServer = $failed ?? $this->backendServer;
+		$excluded = $this->fallbackTracker->getExcluded(microtime(true));
+
+		try {
+			$fallback = $this->proxyServer->getServerManager()->selectFallback($failedServer, $excluded);
+		} catch (ServerException) {
+			$failedName = $failedServer?->getName() ?? 'backend';
+			$this->upstreamSession->getLogger()->warning("Backend '$failedName' unavailable and no fallback server left, disconnecting");
+			$message = $failedServer !== null
+				? TranslationFactory::translate('proxy.backend.disconnected', [$failedServer->getName()])
+				: TranslationFactory::translate('proxy.backend.unavailable');
+			$this->disconnect($message, $reason ?? 'No fallback server available');
+
+			return;
+		}
+
+		if ($this->rewriteData->entityId !== 0 && $failedServer !== null) {
+			$this->sendMessage(TranslationFactory::translate('player.fallback.connecting', [$failedServer->getName(), $fallback->getName()]));
+		}
+
+		$this->startBackendConnection($fallback, false);
+	}
+
+	public function onBackendDisconnectPacket(BackendConnection $connection, DisconnectPacket $packet) : void
+	{
+		if ($connection !== $this->downstreamConnection && $connection !== $this->pendingConnection) {
+			return;
+		}
+
+		$server = $connection->getServer();
+		$isShutdown = DisconnectClassifier::isShutdown($packet->reason, $packet->message);
+		$connection->close();
+
+		if ($isShutdown) {
+			$this->onBackendLost($connection, $packet->message ?? 'Server closed', true);
+
+			return;
+		}
+
+		$kickReason = ($packet->message !== null && trim($packet->message) !== '')
+			? $packet->message
+			: TranslationFactory::translate('player.disconnect.default');
+
+		if ($connection === $this->pendingConnection && $this->downstreamConnection !== null && !$this->isClosedConnection($this->downstreamConnection)) {
+			$this->pendingConnection = null;
+			$this->pendingIsTransfer = false;
+			$this->upstreamSession->getLogger()->info("Backend '{$server->getName()}' rejected transfer: $kickReason");
+			$this->sendMessage(TranslationFactory::translate('player.transfer.kicked', [$server->getName(), $kickReason]));
+
+			return;
+		}
+
+		if ($connection === $this->pendingConnection) {
+			$this->pendingConnection = null;
+			$this->pendingIsTransfer = false;
+		}
+		if ($connection === $this->downstreamConnection) {
+			$this->downstreamConnection = null;
+			$this->rewriteData->transferCallback = null;
+		}
+
+		$this->upstreamSession->getLogger()->info("Kicked by backend '{$server->getName()}': $kickReason");
+		$this->disconnect($kickReason, "Kicked by {$server->getName()}: $kickReason");
+	}
+
+	public function onBackendLoginRejected(BackendConnection $connection, int $playStatus) : void
+	{
+		if ($connection !== $this->downstreamConnection && $connection !== $this->pendingConnection) {
+			return;
+		}
+
+		$connection->close();
+		$this->onBackendLost($connection, "Login rejected (status $playStatus)", true);
+	}
+
+	public function onBackendLost(BackendConnection $connection, string $reason, bool $skipRetry = false) : void
+	{
+		if (!$this->upstreamSession->isConnected()) {
+			return;
+		}
+
+		$server = $connection->getServer();
+
+		if ($connection === $this->pendingConnection) {
+			$this->pendingConnection = null;
+			$wasTransfer = $this->pendingIsTransfer;
+			$this->pendingIsTransfer = false;
+			$this->fallbackTracker->markFailed($server->getName(), microtime(true));
+
+			$this->upstreamSession->getLogger()->warning("Pending backend '{$server->getName()}' failed: $reason");
+
+			if ($wasTransfer && $this->downstreamConnection !== null && !$this->isClosedConnection($this->downstreamConnection)) {
+				$this->sendMessage(TranslationFactory::translate('player.transfer.failed', [$server->getName(), $reason]));
+
+				return;
+			}
+
+			$this->tryFallbackOrDisconnect($server, $reason);
+
+			return;
+		}
+
+		if ($connection === $this->downstreamConnection) {
+			$this->downstreamConnection = null;
+			$this->rewriteData->transferCallback = null;
+			$this->fallbackTracker->markFailed($server->getName(), microtime(true));
+
+			$this->upstreamSession->getLogger()->warning("Active backend '{$server->getName()}' lost: $reason");
+
+			if ($this->pendingConnection !== null && !$this->pendingConnection->isClosed()) {
+				$this->pendingIsTransfer = false;
+
+				return;
+			}
+
+			$this->tryFallbackOrDisconnect($server, $reason);
+		}
+	}
+
+	private function startBackendConnection(BackendServer $server, bool $isTransfer) : void
+	{
+		$oldPending = $this->pendingConnection;
+		$this->pendingConnection = null;
+		$oldPending?->close();
+
+		$transportType = $server->getTransport() ?? TransportType::fromProtocol($this->getProtocol());
+		$transport = $this->proxyServer->getBackendTransport($transportType);
+
+		$this->upstreamSession->getLogger()->info("Connecting to server: {$server->getName()} ({$server->getAddress()}:{$server->getPort()} over {$transportType->value})");
+
+		$connection = new BackendConnection($this, $server, $transport);
+		$this->pendingConnection = $connection;
+		$this->pendingIsTransfer = $isTransfer;
+		$connection->connect();
+	}
+
+	private function isClosedConnection(BackendClient $client) : bool
+	{
+		return $client instanceof BackendConnection && $client->isClosed();
 	}
 
 	public function getBackendRuntimeId() : ?int

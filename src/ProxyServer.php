@@ -32,8 +32,11 @@ use aquarelay\event\default\server\ServerStopEvent;
 use aquarelay\lang\Language;
 use aquarelay\lang\TranslationFactory;
 use aquarelay\network\auth\AuthKeyStore;
+use aquarelay\network\backend\BackendTransport;
+use aquarelay\network\backend\nethernet\NetherNetBackendThread;
+use aquarelay\network\backend\raknet\RakNetBackendThread;
 use aquarelay\network\compression\ZlibCompressor;
-use aquarelay\network\nethernet\client\NetherNetClientManager;
+use aquarelay\network\encryption\EncryptionUtils;
 use aquarelay\network\nethernet\NetherNetInterface;
 use aquarelay\network\nethernet\NetherNetPacketSender;
 use aquarelay\network\nethernet\NetherNetServerFactory;
@@ -63,6 +66,7 @@ use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\StartGamePacket;
 use pocketmine\network\mcpe\protocol\types\ServerTelemetryData;
 use pocketmine\snooze\SleeperHandler;
+use pocketmine\snooze\SleeperHandlerEntry;
 use function count;
 use function error_get_last;
 use function extension_loaded;
@@ -97,7 +101,8 @@ class ProxyServer
 	private const MAX_TICK_DELAY = 1.0; // ticks we are even further behind with are skipped
 	public RakLibInterface $interface;
 	private ?NetherNetInterface $netherNetInterface = null;
-	private NetherNetClientManager $netherNetClientManager;
+	private BackendTransport $rakNetBackendTransport;
+	private BackendTransport $netherNetBackendTransport;
 	private MainLogger $logger;
 	private ProxyConfig $config;
 	private Language $language;
@@ -227,9 +232,20 @@ class ProxyServer
 		);
 
 		$this->logger->info('Initializing NetherNet Interface...');
-		$this->netherNetClientManager = new NetherNetClientManager(
-			$this->logger,
-			$this->getConfig()->getNetworkSettings()->getNetherNetSettings()->isVerboseLogging()
+		$this->rakNetBackendTransport = new BackendTransport(
+			$this->sleeper,
+			fn(SleeperHandlerEntry $entry) => new RakNetBackendThread($this->logger, $entry),
+			$this->logger
+		);
+		$this->netherNetBackendTransport = new BackendTransport(
+			$this->sleeper,
+			fn(SleeperHandlerEntry $entry) => new NetherNetBackendThread(
+				$this->logger,
+				$entry,
+				EncryptionUtils::getPrivateKeyPem(),
+				$this->getConfig()->getNetworkSettings()->getNetherNetSettings()->isVerboseLogging()
+			),
+			$this->logger
 		);
 		$this->netherNetInterface = $this->createNetherNetInterface();
 		$this->netherNetInterface?->setName($this);
@@ -438,11 +454,14 @@ class ProxyServer
 	}
 
 	/**
-	 * Returns the transport shared by all NetherNet connections to backends.
+	 * Returns the threaded backend transport for the given transport type.
 	 */
-	public function getNetherNetClientManager() : NetherNetClientManager
+	public function getBackendTransport(TransportType $transport) : BackendTransport
 	{
-		return $this->netherNetClientManager;
+		return match ($transport) {
+			TransportType::RAKNET => $this->rakNetBackendTransport,
+			TransportType::NETHERNET => $this->netherNetBackendTransport
+		};
 	}
 
 	public function handleConsoleInput() : void
@@ -497,7 +516,8 @@ class ProxyServer
 		$this->taskScheduler->cancelAllTasks();
 		$this->taskScheduler->shutdown();
 
-		$this->netherNetClientManager->shutdown();
+		$this->rakNetBackendTransport->shutdown();
+		$this->netherNetBackendTransport->shutdown();
 		$this->netherNetInterface?->shutdown();
 		$this->interface->shutdown();
 
@@ -553,13 +573,7 @@ class ProxyServer
 		$this->interface->tick();
 		$this->netherNetInterface?->tick();
 		$this->getScheduler()->processAll();
-		$this->netherNetClientManager->tick();
 		NetworkSessionManager::getInstance()->tick($this->getConfig()->getNetworkSettings()->getLoginTimeout());
-
-		foreach (NetworkSessionManager::getInstance()->getSessions() as $session) {
-			$player = $session->getPlayer();
-			$player?->getDownstream()?->tick();
-		}
 	}
 
 	private function createNetherNetInterface() : ?NetherNetInterface
@@ -617,7 +631,6 @@ class ProxyServer
 		$session = new NetworkSession(
 			$this,
 			NetworkSessionManager::getInstance(),
-			PacketPool::getInstance(),
 			new RakLibPacketSender($sessionId, $this->interface),
 			$ip,
 			$port,
@@ -638,7 +651,6 @@ class ProxyServer
 		$session = new NetworkSession(
 			$this,
 			NetworkSessionManager::getInstance(),
-			PacketPool::getInstance(),
 			new NetherNetPacketSender($sessionId, $this->netherNetInterface),
 			$ip,
 			$port,
