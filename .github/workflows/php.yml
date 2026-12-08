@@ -12,7 +12,7 @@ jobs:
 
     steps:
       - name: Repo checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup PHP
         uses: altayofficial/setup-php-action@altay-1.0.0

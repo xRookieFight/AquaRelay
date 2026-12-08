@@ -21,7 +21,7 @@ jobs:
       packages: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup PHP
         uses: altayofficial/setup-php-action@altay-1.0.0
@@ -31,7 +31,7 @@ jobs:
           pm-version-major: "5"
 
       - name: Load Composer package cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: "~/.cache/composer"
           key: "php-8.3-composer-docker-${{ hashFiles('**/composer.json') }}"
@@ -68,7 +68,7 @@ jobs:
         run: echo "SHORT=$(echo ${{ github.sha }} | cut -c1-7)" >> $GITHUB_OUTPUT
 
       - name: Build and push
-        uses: docker/build-push-action@v7.1.0
+        uses: docker/build-push-action@v7.4.0
         with:
           context: ${{ github.workspace }}
           platforms: linux/amd64

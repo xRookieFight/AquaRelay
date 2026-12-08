@@ -14,14 +14,14 @@ jobs:
 
     steps:
     - name: Generate bot token
-      uses: actions/create-github-app-token@v2
+      uses: actions/create-github-app-token@v3
       id: app-token
       with:
         app-id: ${{ secrets.ALTAY_BOT_APP_ID }}
         private-key: ${{ secrets.ALTAY_BOT_PRIVATE_KEY }}
 
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         fetch-depth: 0
         token: ${{ steps.app-token.outputs.token }}
@@ -35,7 +35,7 @@ jobs:
         git config user.email "$(gh api "/users/$APP_SLUG%5Bbot%5D" --jq .id)+$APP_SLUG[bot]@users.noreply.github.com"
 
     - name: Clone composer-git-merge-driver
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: balbuf/composer-git-merge-driver
         path: ${{ github.workspace }}/composer-git-merge-driver
@@ -57,7 +57,7 @@ jobs:
         pm-version-major: "5"
 
     - name: Load Composer package cache
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: "~/.cache/composer"
         key: "php-8.3-composer-${{ hashFiles('**/composer.json') }}"

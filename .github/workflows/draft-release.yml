@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Generate bot token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         id: app-token
         with:
           app-id: ${{ secrets.ALTAY_BOT_APP_ID }}
@@ -35,7 +35,7 @@ jobs:
           echo "name=$APP_SLUG[bot]" >> $GITHUB_OUTPUT
           echo "email=$(gh api "/users/$APP_SLUG%5Bbot%5D" --jq .id)+$APP_SLUG[bot]@users.noreply.github.com" >> $GITHUB_OUTPUT
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           token: ${{ steps.app-token.outputs.token }}
 
@@ -83,7 +83,7 @@ jobs:
           echo SHA=$(git rev-parse HEAD) >> $GITHUB_OUTPUT
 
       - name: Restore Composer package cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: "~/.cache/composer"
           key: "php-${{ env.PHP_VERSION }}-composer-release-${{ hashFiles('**/composer.json') }}"
@@ -129,14 +129,14 @@ jobs:
           echo TAG_NAME=$VERSION >> $GITHUB_OUTPUT
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release_artifacts
           path: |
             ${{ github.workspace }}/AquaRelay.phar
 
       - name: Create draft release
-        uses: ncipollo/release-action@v1.15.0
+        uses: ncipollo/release-action@v1.21.0
         id: create-draft
         with:
           artifacts: ${{ github.workspace }}/AquaRelay.phar
