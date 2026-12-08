@@ -626,7 +626,7 @@ class Player implements CommandSender, PermissionHolder
 			$this->upstreamSession->getLogger()->warning("Pending backend '{$server->getName()}' failed: $reason");
 
 			if ($wasTransfer && $this->downstreamConnection !== null && !$this->isClosedConnection($this->downstreamConnection)) {
-				$this->sendMessage(TranslationFactory::translate('player.transfer.failed', [$server->getName(), $reason]));
+				$this->sendMessage(TranslationFactory::translate('player.transfer.failed', [$server->getName()]));
 
 				return;
 			}
