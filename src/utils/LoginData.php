@@ -37,6 +37,7 @@ class LoginData
 		public readonly int $protocolVersion,
 		public int $clientSubId = 0,
 		public readonly string $publicKey = '',
-		public readonly bool $authenticated = false // whether the name and XUID come from Xbox Live
+		public readonly bool $authenticated = false, // whether the name and XUID come from Xbox Live
+		public readonly string $serverAddress = ''   // untrusted hostname the client reported joining
 	) {}
 }

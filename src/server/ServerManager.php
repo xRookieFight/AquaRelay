@@ -36,7 +36,11 @@ use function in_array;
 use function is_array;
 use function is_string;
 use function random_int;
+use function rtrim;
+use function strpos;
+use function strrpos;
 use function strtolower;
+use function substr;
 use function trim;
 use function usort;
 
@@ -50,6 +54,9 @@ class ServerManager
 
 	/** @var array<string, string> */
 	private array $groupStrategies = [];
+
+	/** @var array<string, string> normalized host => server or group name */
+	private array $forcedHosts = [];
 
 	private ?string $defaultGroup = null;
 	private ?string $fallbackGroup = null;
@@ -70,6 +77,10 @@ class ServerManager
 
 		foreach ($this->serverSettings->getGroups() as $groupName => $groupData) {
 			$this->loadGroup((string) $groupName, $groupData);
+		}
+
+		foreach ($this->serverSettings->getForcedHosts() as $host => $target) {
+			$this->addForcedHost((string) $host, $target);
 		}
 
 		foreach ($this->serverSettings->getServers() as $name => $data) {
@@ -222,6 +233,89 @@ class ServerManager
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Strips port and brackets from a client ServerAddress value and lowercases the host.
+	 * Preserves bare IPv6 literals containing multiple colons.
+	 */
+	public static function normalizeHost(string $serverAddress) : string
+	{
+		$address = trim($serverAddress);
+		if ($address === '') {
+			return '';
+		}
+
+		if ($address[0] === '[') {
+			$end = strpos($address, ']');
+			if ($end === false) {
+				return '';
+			}
+
+			return strtolower(substr($address, 1, $end - 1));
+		}
+
+		// A single colon means host:port, two or more colons means a bare IPv6 address without a port.
+		$firstColon = strpos($address, ':');
+		if ($firstColon !== false && $firstColon === strrpos($address, ':')) {
+			$address = substr($address, 0, $firstColon);
+		}
+
+		return strtolower(rtrim($address, '.'));
+	}
+
+	/**
+	 * @return array<string, string>
+	 */
+	public function getForcedHosts() : array
+	{
+		return $this->forcedHosts;
+	}
+
+	public function addForcedHost(string $host, string $target) : void
+	{
+		$normalized = self::normalizeHost($host);
+		$target = trim($target);
+		if ($normalized !== '' && $target !== '') {
+			$this->forcedHosts[$normalized] = $target;
+		}
+	}
+
+	public function removeForcedHost(string $host) : void
+	{
+		unset($this->forcedHosts[self::normalizeHost($host)]);
+	}
+
+	/**
+	 * Selects a backend server using forced-hosts routing if the hostname matches a server or group,
+	 * otherwise falls back to default selection.
+	 *
+	 * @param list<string> $excluded Server names to exclude
+	 *
+	 * @throws ServerException If no server is available
+	 */
+	public function selectForHost(?string $serverAddress, array $excluded = []) : BackendServer
+	{
+		if ($serverAddress !== null) {
+			$host = self::normalizeHost($serverAddress);
+			if ($host !== '' && isset($this->forcedHosts[$host])) {
+				$target = $this->forcedHosts[$host];
+
+				$server = $this->get($target);
+				if ($server !== null && !in_array($server->getName(), $excluded, true)) {
+					return $server;
+				}
+
+				if (isset($this->groups[$target])) {
+					try {
+						return $this->select($excluded, $target);
+					} catch (ServerException) {
+					}
+				}
+			}
+		}
+
+		return $this->select($excluded);
 	}
 
 	/**

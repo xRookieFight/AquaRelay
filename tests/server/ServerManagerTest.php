@@ -186,4 +186,63 @@ final class ServerManagerTest extends TestCase
 		self::assertSame('lobby-1', $manager->select()->getName());
 		self::assertSame('lobby-2', $manager->selectFallback($manager->get('lobby-1'))->getName());
 	}
+
+	public function testNormalizeHostHandlesPortsCaseAndIpv6() : void
+	{
+		self::assertSame('play.example.com', ServerManager::normalizeHost('Play.Example.COM:19132'));
+		self::assertSame('play.example.com', ServerManager::normalizeHost('play.example.com.'));
+		self::assertSame('play.example.com', ServerManager::normalizeHost('  PLAY.example.com.:29132  '));
+		self::assertSame('127.0.0.1', ServerManager::normalizeHost('127.0.0.1:19132'));
+		self::assertSame('2001:db8::1', ServerManager::normalizeHost('[2001:DB8::1]:19132'));
+		self::assertSame('::1', ServerManager::normalizeHost('[::1]:29132'));
+		self::assertSame('::1', ServerManager::normalizeHost('[::1]'));
+		self::assertSame('2001:db8::1', ServerManager::normalizeHost('2001:DB8::1'));
+		self::assertSame('::1', ServerManager::normalizeHost('::1'));
+		self::assertSame('', ServerManager::normalizeHost('[unclosed'));
+		self::assertSame('', ServerManager::normalizeHost(''));
+	}
+
+	public function testForcedHostsRoutesToServerGroupOrDefault() : void
+	{
+		$settings = new ServerSettings(
+			[
+				'lobby-1' => ['address' => '127.0.0.1', 'port' => 19133, 'priority' => 1],
+				'lobby-2' => ['address' => '127.0.0.1', 'port' => 19134, 'priority' => 2],
+				'pvp-1' => ['address' => '127.0.0.1', 'port' => 19135, 'priority' => 2],
+				'pvp-2' => ['address' => '127.0.0.1', 'port' => 19136, 'priority' => 1],
+			],
+			'priority',
+			[
+				'lobby' => ['lobby-1', 'lobby-2'],
+				'pvp' => ['pvp-1', 'pvp-2'],
+			],
+			'lobby',
+			null,
+			[
+				'direct.example.com' => 'lobby-2',
+				'PVP.Example.COM' => 'pvp',
+				'[2001:db8::1]' => 'pvp-1',
+				'broken.example.com' => 'does-not-exist',
+			]
+		);
+
+		$manager = new ServerManager($settings);
+
+		// Direct server match (case-insensitive, strips port).
+		self::assertSame('lobby-2', $manager->selectForHost('DIRECT.example.com:19132')->getName());
+
+		// Group match uses group selection strategy (priority -> pvp-2).
+		self::assertSame('pvp-2', $manager->selectForHost('pvp.example.com:29132')->getName());
+		self::assertSame('pvp-1', $manager->selectForHost('pvp.example.com:29132', ['pvp-2'])->getName());
+
+		// IPv6 host match with and without brackets/port.
+		self::assertSame('pvp-1', $manager->selectForHost('[2001:DB8::1]:19132')->getName());
+		self::assertSame('pvp-1', $manager->selectForHost('2001:db8::1')->getName());
+
+		// Unknown or misconfigured hosts use default selection (lobby -> lobby-1).
+		self::assertSame('lobby-1', $manager->selectForHost('unknown.example.com:19132')->getName());
+		self::assertSame('lobby-1', $manager->selectForHost('broken.example.com:19132')->getName());
+		self::assertSame('lobby-1', $manager->selectForHost(null)->getName());
+		self::assertSame('lobby-1', $manager->selectForHost('')->getName());
+	}
 }

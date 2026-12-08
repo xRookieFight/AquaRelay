@@ -182,8 +182,9 @@ class UpstreamResourcePackHandler extends AbstractUpstreamPacketHandler
 
 		$this->session->flushGamePacketQueue();
 
+		$player = $this->session->getPlayer();
 		try {
-			$backend = $this->session->getServer()->getServerManager()->select();
+			$backend = $this->session->getServer()->getServerManager()->selectForHost($player?->getLoginData()->serverAddress);
 		} catch (ServerException) {
 			$this->session->disconnect(TranslationFactory::translate('proxy.backend.unavailable'), 'No backend servers available');
 
@@ -191,6 +192,6 @@ class UpstreamResourcePackHandler extends AbstractUpstreamPacketHandler
 		}
 
 		$this->session->setHandler(new UpstreamInGameHandler($this->session, $this->logger));
-		$this->session->getPlayer()->transferToBackend($backend);
+		$player->transferToBackend($backend);
 	}
 }

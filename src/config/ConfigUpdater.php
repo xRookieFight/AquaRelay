@@ -73,6 +73,7 @@ class ConfigUpdater
 	private const USER_DEFINED_MAPS = [
 		'server-settings.servers',
 		'server-settings.groups',
+		'server-settings.forced-hosts',
 		'permissions',
 		'permissions.groups',
 		'permissions.players',

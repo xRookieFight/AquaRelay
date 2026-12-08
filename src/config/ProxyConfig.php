@@ -83,7 +83,8 @@ readonly class ProxyConfig
 				(string) ($serverSettings['selection-strategy'] ?? 'priority'),
 				is_array($serverSettings['groups'] ?? null) ? $serverSettings['groups'] : [],
 				self::nonEmptyString($serverSettings['default-group'] ?? null),
-				self::nonEmptyString($serverSettings['fallback-group'] ?? null)
+				self::nonEmptyString($serverSettings['fallback-group'] ?? null),
+				self::stringMap($serverSettings['forced-hosts'] ?? null)
 			),
 			PermissionSettings::fromArray(is_array($permissionSettings) ? $permissionSettings : []),
 			new MiscSettings(
@@ -153,5 +154,24 @@ readonly class ProxyConfig
 		}
 		$trimmed = trim($value);
 		return $trimmed !== '' ? $trimmed : null;
+	}
+
+	/**
+	 * @return array<string, string>
+	 */
+	private static function stringMap(mixed $value) : array
+	{
+		if (!is_array($value)) {
+			return [];
+		}
+
+		$result = [];
+		foreach ($value as $k => $v) {
+			if (is_string($v) && trim($v) !== '') {
+				$result[(string) $k] = trim($v);
+			}
+		}
+
+		return $result;
 	}
 }

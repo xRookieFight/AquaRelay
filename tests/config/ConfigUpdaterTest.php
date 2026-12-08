@@ -331,5 +331,6 @@ YAML;
 		self::assertSame('my-secret', $loaded->getNetworkSettings()->getForwardingSecret());
 		self::assertSame(10, $loaded->getNetworkSettings()->getBackendConnectTimeout());
 		self::assertSame(2, $loaded->getNetworkSettings()->getBackendConnectAttempts());
+		self::assertSame([], $loaded->getServerSettings()->getForcedHosts());
 	}
 }

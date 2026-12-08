@@ -167,7 +167,8 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 			clientData: $packet->clientDataJwt,
 			protocolVersion: $packet->protocol,
 			publicKey: $identity->publicKey,
-			authenticated: $identity->authenticated
+			authenticated: $identity->authenticated,
+			serverAddress: $this->getOptionalClientDataString($packet, 'ServerAddress')
 		);
 
 		$this->session->getLogger()->info("Player: " . Colors::AQUA . $identity->username);
@@ -241,6 +242,18 @@ class UpstreamLoginHandler extends AbstractUpstreamPacketHandler
 		}
 
 		return $value;
+	}
+
+	private function getOptionalClientDataString(LoginPacket $packet, string $name) : string
+	{
+		try {
+			[, $clientData] = JWTUtils::parse($packet->clientDataJwt);
+		} catch (JWTException) {
+			return '';
+		}
+		$value = $clientData[$name] ?? null;
+
+		return is_string($value) ? $value : '';
 	}
 
 	/**

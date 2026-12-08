@@ -31,6 +31,10 @@ server-settings:
   #     strategy: least-players
   #     servers:
   #       - survival-1
+  forced-hosts: {} # Routes players by the hostname they joined with to a server or group (untrusted client hint, routing only)
+  # Example forced hosts:
+  #   play.example.com: lobby
+  #   pvp.example.com: lobby-2
 
 permissions:
   default-group: "" # Group automatically assigned to all players (empty = none)
