@@ -346,20 +346,22 @@ final class BackendConnection implements BackendClient
 	 */
 	private function startEncryption(string $jwt) : void
 	{
-		try {
-			[$header, $body] = JWTUtils::parse($jwt);
-			$peerKey = $header['x5u'] ?? null;
-			$salt = $body['salt'] ?? null;
-			if (!is_string($peerKey) || !is_string($salt)) {
-				throw new EncryptionException('ServerToClientHandshake is missing the public key or salt');
+		if ($this->transport->encryptsGamePackets()) {
+			try {
+				[$header, $body] = JWTUtils::parse($jwt);
+				$peerKey = $header['x5u'] ?? null;
+				$salt = $body['salt'] ?? null;
+				if (!is_string($peerKey) || !is_string($salt)) {
+					throw new EncryptionException('ServerToClientHandshake is missing the public key or salt');
+				}
+				$key = EncryptionUtils::deriveSharedKey(JWTUtils::b64UrlDecode($salt), $peerKey);
+			} catch (JWTException $e) {
+				throw new EncryptionException($e->getMessage(), 0, $e);
 			}
-			$key = EncryptionUtils::deriveSharedKey(JWTUtils::b64UrlDecode($salt), $peerKey);
-		} catch (JWTException $e) {
-			throw new EncryptionException($e->getMessage(), 0, $e);
-		}
 
-		// this packet and everything after it must be encrypted
-		$this->encryptionContext = EncryptionContext::fakeGCM($key);
+			// this packet and everything after it must be encrypted
+			$this->encryptionContext = EncryptionContext::fakeGCM($key);
+		}
 		$this->sendBatch([$this->encode(ClientToServerHandshakePacket::create())]);
 	}
 

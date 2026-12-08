@@ -251,7 +251,8 @@ class ProxyServer
 				$this->getConfig()->getNetworkSettings()->getNetherNetSettings()->isVerboseLogging(),
 				$connectTimeout
 			),
-			$this->logger
+			$this->logger,
+			encryptsGamePackets: false
 		);
 		$this->netherNetInterface = $this->createNetherNetInterface();
 		$this->netherNetInterface?->setName($this);

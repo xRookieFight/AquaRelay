@@ -50,9 +50,15 @@ final class BackendTransport
 	public function __construct(
 		SleeperHandler $sleeper,
 		private readonly \Closure $createThread,
-		private readonly ?\Logger $logger = null
+		private readonly ?\Logger $logger = null,
+		private readonly bool $encryptsGamePackets = true
 	) {
 		$this->sleeperEntry = $sleeper->addNotifier($this->processEvents(...));
+	}
+
+	public function encryptsGamePackets() : bool
+	{
+		return $this->encryptsGamePackets;
 	}
 
 	/**
