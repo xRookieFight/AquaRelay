@@ -26,32 +26,22 @@ namespace aquarelay\network\backend\raknet;
 
 use aquarelay\network\backend\BackendMessage;
 use aquarelay\network\backend\BackendThread;
-use aquarelay\network\NetworkException;
+use aquarelay\network\SocketWaker;
 use aquarelay\utils\MainLogger;
 use pocketmine\snooze\SleeperHandlerEntry;
+use function array_diff_key;
+use function array_intersect_key;
 use function microtime;
-use function socket_bind;
 use function socket_close;
-use function socket_create;
-use function socket_getsockname;
-use function socket_recv;
 use function socket_select;
-use function socket_sendto;
-use function socket_set_nonblock;
-use const AF_INET;
-use const SOCK_DGRAM;
-use const SOL_UDP;
 
 final class RakNetBackendThread extends BackendThread
 {
-	private const UPDATE_INTERVAL = 0.01;
+	private const POLL_INTERVAL = 0.01;
+	private const UPDATE_INTERVAL = 0.1;
 	private const IDLE_WAIT_MICROSECONDS = 500_000;
 
-	/** Only used by the thread that queues the commands, static properties are not shared. */
-	private static ?\Socket $wakeSender = null;
-
-	private ?int $wakePort = null;
-	private bool $wakePending = false;
+	private SocketWaker $waker;
 
 	public function __construct(
 		MainLogger $logger,
@@ -59,36 +49,24 @@ final class RakNetBackendThread extends BackendThread
 		private float $connectTimeout = 10.0
 	) {
 		parent::__construct($logger, $sleeperEntry);
+		$this->waker = new SocketWaker();
 	}
 
-	/**
-	 * The thread sleeps until one of its sockets has something to read, so that is how it has to be woken up.
-	 */
 	protected function wakeUp() : void
 	{
-		$port = $this->wakePort;
-		if ($port === null || $this->wakePending) {
-			return;
-		}
-		$this->wakePending = true;
-
-		if (self::$wakeSender === null) {
-			$socket = socket_create(AF_INET, SOCK_DGRAM, SOL_UDP);
-			if ($socket === false) {
-				return;
-			}
-			self::$wakeSender = $socket;
-		}
-		@socket_sendto(self::$wakeSender, "\x00", 1, 0, '127.0.0.1', $port);
+		$this->waker->wakeUp();
 	}
 
 	protected function process(\Closure $emit) : void
 	{
-		$wakeSocket = $this->createWakeSocket();
+		$wakeSocket = $this->waker->createSocket();
 
 		/** @var array<int, RakNetBackendClient> $clients */
 		$clients = [];
+		/** @var array<int, RakNetBackendClient> $polled clients select never told us about, it ignores sockets with a high number */
+		$polled = [];
 		$shutdownDeadline = null;
+		$nextPoll = 0.0;
 		$nextUpdate = 0.0;
 		$wait = 0; // commands from before the wake up socket existed are already there
 
@@ -103,12 +81,9 @@ final class RakNetBackendThread extends BackendThread
 					$ready = [];
 				}
 
-				if (isset($ready['wake'])) {
-					while (@socket_recv($wakeSocket, $ignored, 1, 0) !== false);
-					unset($ready['wake']);
-				}
-				// has to happen before reading, a command queued after that wakes us up again
-				$this->wakePending = false;
+				$this->waker->reset($wakeSocket, isset($ready['wake']));
+				unset($ready['wake']);
+				$polled = array_diff_key($polled, $ready);
 
 				foreach ($this->readCommands() as $command) {
 					if ($command->type === BackendMessage::SHUTDOWN) {
@@ -118,21 +93,28 @@ final class RakNetBackendThread extends BackendThread
 						}
 					} else {
 						$this->handleCommand($command, $clients, $emit);
+						if ($command->type !== BackendMessage::PACKET && isset($clients[$command->connectionId])) {
+							$polled[$command->connectionId] = $clients[$command->connectionId];
+						}
 					}
 				}
 
-				// everybody gets a turn now and then, for retransmissions and for sockets select can't handle
+				// everybody gets a turn now and then, for retransmissions and timeouts
 				$now = microtime(true);
 				if ($now >= $nextUpdate) {
 					$nextUpdate = $now + self::UPDATE_INTERVAL;
 					$ready = $clients;
+				} elseif ($now >= $nextPoll) {
+					$nextPoll = $now + self::POLL_INTERVAL;
+					$ready += $polled;
 				}
 				foreach ($ready as $id => $_) {
 					if (isset($clients[$id])) {
 						$this->withClient($id, $clients, $emit, static fn(RakNetBackendClient $client) => $client->tick());
 					}
 				}
-				$wait = $clients === [] ? self::IDLE_WAIT_MICROSECONDS : (int) (self::UPDATE_INTERVAL * 1_000_000);
+				$polled = array_intersect_key($polled, $clients);
+				$wait = $clients === [] ? self::IDLE_WAIT_MICROSECONDS : (int) (self::POLL_INTERVAL * 1_000_000);
 			}
 		} finally {
 			foreach ($clients as $client) {
@@ -197,17 +179,5 @@ final class RakNetBackendThread extends BackendThread
 		$clients[$id]->destroy();
 		unset($clients[$id]);
 		$emit(new BackendMessage(BackendMessage::CLOSE, $id, $reason));
-	}
-
-	private function createWakeSocket() : \Socket
-	{
-		$socket = socket_create(AF_INET, SOCK_DGRAM, SOL_UDP);
-		if ($socket === false || !socket_bind($socket, '127.0.0.1') || !socket_getsockname($socket, $address, $port)) {
-			throw new NetworkException('Failed to create the wake up socket');
-		}
-		socket_set_nonblock($socket);
-		$this->wakePort = $port;
-
-		return $socket;
 	}
 }

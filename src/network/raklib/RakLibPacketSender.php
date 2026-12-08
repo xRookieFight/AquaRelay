@@ -49,6 +49,20 @@ class RakLibPacketSender implements PacketSender
 		}
 	}
 
+	public function enableEncryption(string $key) : void
+	{
+		if (!$this->isClosed) {
+			$this->interface->enableEncryption($this->sessionId, $key);
+		}
+	}
+
+	public function setFilter(string $filter) : void
+	{
+		if (!$this->isClosed) {
+			$this->interface->setFilter($this->sessionId, $filter);
+		}
+	}
+
 	public function close() : void
 	{
 		if (!$this->isClosed) {

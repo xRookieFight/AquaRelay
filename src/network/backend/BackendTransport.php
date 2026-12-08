@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 namespace aquarelay\network\backend;
 
+use aquarelay\network\channel\GameChannel;
 use pmmp\thread\Thread;
 use pocketmine\snooze\SleeperHandler;
 use pocketmine\snooze\SleeperHandlerEntry;
@@ -61,6 +62,11 @@ final class BackendTransport
 		return $this->encryptsGamePackets;
 	}
 
+	public function getConnectionCount() : int
+	{
+		return count($this->connections);
+	}
+
 	/**
 	 * Returns the ID of the new connection.
 	 */
@@ -77,6 +83,26 @@ final class BackendTransport
 	{
 		if (isset($this->connections[$connectionId])) {
 			$this->thread?->command(new BackendMessage(BackendMessage::PACKET, $connectionId, $payload));
+		}
+	}
+
+	/**
+	 * Encrypts everything that is sent or received from now on.
+	 */
+	public function enableEncryption(int $connectionId, string $key) : void
+	{
+		if (isset($this->connections[$connectionId])) {
+			$this->thread?->command(new BackendMessage(BackendMessage::ENCRYPT, $connectionId, $key));
+		}
+	}
+
+	/**
+	 * @param string $filter what GameChannel::encodeFilter() returned
+	 */
+	public function setFilter(int $connectionId, string $filter) : void
+	{
+		if (isset($this->connections[$connectionId])) {
+			$this->thread?->command(new BackendMessage(BackendMessage::FILTER, $connectionId, $filter));
 		}
 	}
 
@@ -131,6 +157,10 @@ final class BackendTransport
 					break;
 				case BackendMessage::PACKET:
 					$connection?->onPayload($event->data);
+					break;
+				case BackendMessage::PASSED:
+					[$filterId, , $payload] = GameChannel::decodePassing($event->data);
+					$connection?->onPassedPayload($payload, $filterId);
 					break;
 				case BackendMessage::CLOSE:
 					unset($this->connections[$event->connectionId]);

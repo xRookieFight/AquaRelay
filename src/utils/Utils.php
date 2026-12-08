@@ -27,9 +27,14 @@ namespace aquarelay\utils;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use function escapeshellarg;
 use function exec;
+use function explode;
 use function file_exists;
+use function file_get_contents;
+use function getenv;
 use function getmypid;
+use function max;
 use function php_uname;
+use function preg_match;
 use function sprintf;
 use function str_replace;
 use function str_starts_with;
@@ -127,6 +132,29 @@ class Utils
 	public static function isWindows() : bool
 	{
 		return self::getOS() === self::OS_WINDOWS;
+	}
+
+	/**
+	 * Returns how many CPU threads this process may use, or 1 if there is no way to tell.
+	 */
+	public static function getCpuCount() : int
+	{
+		if (self::isWindows()) {
+			return max(1, (int) getenv('NUMBER_OF_PROCESSORS'));
+		}
+
+		$status = @file_get_contents('/proc/self/status');
+		if ($status === false || preg_match('/^Cpus_allowed_list:\s*(\S+)/m', $status, $matches) !== 1) {
+			return 1;
+		}
+
+		$count = 0;
+		foreach (explode(',', $matches[1]) as $range) {
+			$bounds = explode('-', $range);
+			$count += (int) ($bounds[1] ?? $bounds[0]) - (int) $bounds[0] + 1;
+		}
+
+		return max(1, $count);
 	}
 
 	/**

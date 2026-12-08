@@ -24,12 +24,15 @@ declare(strict_types=1);
 
 namespace aquarelay\network\backend;
 
+use aquarelay\event\default\network\BackendPacketEvent;
+use aquarelay\event\HandlerList;
 use aquarelay\network\BackendClient;
+use aquarelay\network\channel\FilterSync;
 use aquarelay\network\compression\ZlibCompressor;
-use aquarelay\network\encryption\EncryptionContext;
 use aquarelay\network\encryption\EncryptionException;
 use aquarelay\network\encryption\EncryptionUtils;
 use aquarelay\network\handler\downstream\AbstractDownstreamPacketHandler;
+use aquarelay\network\handler\downstream\DownstreamInGameHandler;
 use aquarelay\network\handler\downstream\DownstreamLoginHandler;
 use aquarelay\network\NetworkSession;
 use aquarelay\network\PacketBatchDecoder;
@@ -72,7 +75,7 @@ final class BackendConnection implements BackendClient
 	private AbstractDownstreamPacketHandler $handler;
 	private ?int $id = null;
 	private bool $compressionEnabled = false;
-	private ?EncryptionContext $encryptionContext = null;
+	private readonly FilterSync $filterSync;
 
 	/** @var string[] */
 	private array $sendBuffer = [];
@@ -88,6 +91,11 @@ final class BackendConnection implements BackendClient
 	) {
 		$this->session = $player->getNetworkSession();
 		$this->handler = new DownstreamLoginHandler($player, $player->getServer()->getLogger(), $this);
+		$this->filterSync = new FilterSync(function (string $filter) : void {
+			if ($this->id !== null) {
+				$this->transport->setFilter($this->id, $filter);
+			}
+		});
 	}
 
 	public function getServer() : BackendServer
@@ -187,9 +195,6 @@ final class BackendConnection implements BackendClient
 
 		$this->session->batch(function () use ($payload) : void {
 			try {
-				if ($this->encryptionContext !== null) {
-					$payload = $this->encryptionContext->decrypt($payload);
-				}
 				$packets = iterator_to_array(PacketBatchDecoder::decodeRaw($payload, $this->compressionEnabled), false);
 
 				foreach ($packets as $packet) {
@@ -214,7 +219,47 @@ final class BackendConnection implements BackendClient
 			if ($this->compressionEnabled && !$this->isClosed() && self::isReusableCompressedBatch($payload)) {
 				$this->session->flushGamePacketQueue($packets, $payload);
 			}
+			$this->filterSync->update($this->getFilteredHandler(), $this->player->getRewriteData());
 		});
+	}
+
+	/**
+	 * Handles a batch that can go to the client the way it is, unless something has changed since it was filtered.
+	 */
+	public function onPassedPayload(string $payload, int $filterId) : void
+	{
+		if (
+			!$this->filterSync->isCurrent($filterId, $this->getFilteredHandler(), $this->player->getRewriteData())
+			|| !$this->session->relayBatch($payload)
+		) {
+			$this->onPayload($payload);
+		}
+	}
+
+	/**
+	 * Returns null if every packet has to be looked at.
+	 */
+	private function getFilteredHandler() : ?DownstreamInGameHandler
+	{
+		return $this->handler instanceof DownstreamInGameHandler
+			&& $this->isConnected()
+			&& $this->compressionEnabled
+			&& $this->heldPackets === null
+			&& !HandlerList::hasHandlers(BackendPacketEvent::class) ? $this->handler : null;
+	}
+
+	/**
+	 * Sends a batch from the client as it is. Returns false if that is not possible.
+	 */
+	public function relayBatch(string $payload) : bool
+	{
+		if (!$this->isConnected() || !$this->compressionEnabled) {
+			return false;
+		}
+		$this->flush();
+		$this->sendPayload($payload);
+
+		return true;
 	}
 
 	public function onClose(string $reason) : void
@@ -357,7 +402,9 @@ final class BackendConnection implements BackendClient
 			}
 
 			// this packet and everything after it must be encrypted
-			$this->encryptionContext = EncryptionContext::fakeGCM($key);
+			if ($this->id !== null) {
+				$this->transport->enableEncryption($this->id, $key);
+			}
 		}
 		$this->sendBatch([$this->encode(ClientToServerHandshakePacket::create())]);
 	}
@@ -395,7 +442,7 @@ final class BackendConnection implements BackendClient
 	private function sendPayload(string $payload) : void
 	{
 		if ($this->id !== null) {
-			$this->transport->send($this->id, $this->encryptionContext !== null ? $this->encryptionContext->encrypt($payload) : $payload);
+			$this->transport->send($this->id, $payload);
 		}
 	}
 }

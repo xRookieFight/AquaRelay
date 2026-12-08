@@ -44,6 +44,12 @@ final readonly class BackendMessage
 	public const CLOSE = 2;
 	/** Main thread only, ends the thread. */
 	public const SHUTDOWN = 3;
+	/** Main thread only, encrypts everything from now on with the key in the data. */
+	public const ENCRYPT = 4;
+	/** Main thread only, sets the filter in the data. */
+	public const FILTER = 5;
+	/** Backend thread only, a batch that passed the filter. */
+	public const PASSED = 6;
 
 	public function __construct(
 		public int $type,

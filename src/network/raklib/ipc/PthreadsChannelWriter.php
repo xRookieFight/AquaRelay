@@ -25,22 +25,21 @@ declare(strict_types=1);
 namespace aquarelay\network\raklib\ipc;
 
 use pmmp\thread\ThreadSafeArray;
-use pocketmine\snooze\SleeperNotifier;
 use raklib\server\ipc\InterThreadChannelWriter;
 
 final class PthreadsChannelWriter implements InterThreadChannelWriter
 {
 	/**
-	 * @param SleeperNotifier|null $notifier wakes up the thread that reads the channel
+	 * @param \Closure() : void $wakeUp wakes up the thread that reads the channel
 	 */
 	public function __construct(
 		private ThreadSafeArray $buffer,
-		private ?SleeperNotifier $notifier = null
+		private \Closure $wakeUp
 	) {}
 
 	public function write(string $str) : void
 	{
 		$this->buffer[] = $str;
-		$this->notifier?->wakeupSleeper();
+		($this->wakeUp)();
 	}
 }

@@ -24,6 +24,8 @@ declare(strict_types=1);
 
 namespace aquarelay\network\backend;
 
+use aquarelay\network\channel\GameChannel;
+use aquarelay\network\encryption\EncryptionException;
 use aquarelay\utils\MainLogger;
 use pmmp\thread\Thread;
 use pmmp\thread\ThreadSafeArray;
@@ -39,6 +41,13 @@ abstract class BackendThread extends Thread
 {
 	protected const SHUTDOWN_TIMEOUT = 2.0;
 	private const COMMAND_CHUNK_SIZE = 100;
+
+	/**
+	 * Only used by the thread itself, static properties are not shared.
+	 *
+	 * @var array<int, GameChannel>
+	 */
+	private static array $channels = [];
 
 	private bool $finished = false;
 	private ?string $crashMessage = null;
@@ -87,7 +96,8 @@ abstract class BackendThread extends Thread
 	}
 
 	/**
-	 * Reads until the queue is empty, including commands that arrive in the meantime.
+	 * Reads until the queue is empty, including commands that arrive in the meantime. Only the ones the transport has to
+	 * know about are returned, and packets are encrypted already.
 	 *
 	 * @return \Generator<int, BackendMessage, void, void>
 	 */
@@ -96,7 +106,30 @@ abstract class BackendThread extends Thread
 		// shift() gets slower the longer the queue is, chunk() doesn't
 		while (($commands = $this->commands->chunk(self::COMMAND_CHUNK_SIZE)) !== []) {
 			foreach ($commands as $command) {
-				yield BackendMessage::decode($command);
+				$message = BackendMessage::decode($command);
+				$id = $message->connectionId;
+
+				switch ($message->type) {
+					case BackendMessage::OPEN:
+						self::$channels[$id] = new GameChannel();
+						break;
+					case BackendMessage::PACKET:
+						if (isset(self::$channels[$id])) {
+							$message = new BackendMessage(BackendMessage::PACKET, $id, self::$channels[$id]->encrypt($message->data));
+						}
+						break;
+					case BackendMessage::CLOSE:
+						unset(self::$channels[$id]);
+						break;
+					case BackendMessage::ENCRYPT:
+						(self::$channels[$id] ?? null)?->enableEncryption($message->data);
+						continue 2;
+					case BackendMessage::FILTER:
+						(self::$channels[$id] ?? null)?->setFilter($message->data);
+						continue 2;
+				}
+
+				yield $message;
 			}
 		}
 	}
@@ -138,8 +171,22 @@ abstract class BackendThread extends Thread
 		}
 	}
 
+	/**
+	 * @throws EncryptionException if the backend sent garbage
+	 */
 	private function emit(BackendMessage $message, SleeperNotifier $notifier) : void
 	{
+		$id = $message->connectionId;
+		if ($message->type === BackendMessage::CLOSE) {
+			unset(self::$channels[$id]);
+		} elseif ($message->type === BackendMessage::PACKET && isset(self::$channels[$id])) {
+			$payload = self::$channels[$id]->decrypt($message->data);
+			$passed = self::$channels[$id]->encodePassing($payload);
+			$message = $passed !== null
+				? new BackendMessage(BackendMessage::PASSED, $id, $passed)
+				: new BackendMessage(BackendMessage::PACKET, $id, $payload);
+		}
+
 		$this->events[] = $message->encode();
 		$notifier->wakeupSleeper();
 	}

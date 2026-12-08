@@ -44,13 +44,15 @@ final class PacketRateLimiter
 	}
 
 	/**
-	 * Counts a packet, returns false if it is one too many.
+	 * Counts packets, returns false if there are too many.
 	 */
-	public function consume(float $now) : bool
+	public function consume(float $now, int $packets = 1) : bool
 	{
 		$this->budget = min($this->packetsPerSecond * self::BURST_SECONDS, $this->budget + ($now - $this->lastRefill) * $this->packetsPerSecond);
 		$this->lastRefill = $now;
 
-		return --$this->budget >= 0;
+		$this->budget -= $packets;
+
+		return $this->budget >= 0;
 	}
 }

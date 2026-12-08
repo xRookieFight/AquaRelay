@@ -24,16 +24,20 @@ declare(strict_types=1);
 
 namespace aquarelay\network;
 
+use aquarelay\event\default\network\ClientPacketEvent;
 use aquarelay\event\default\player\PlayerLoginEvent;
 use aquarelay\event\default\player\PlayerQuitEvent;
+use aquarelay\event\HandlerList;
 use aquarelay\form\Form;
 use aquarelay\lang\TranslationFactory;
+use aquarelay\network\backend\BackendConnection;
+use aquarelay\network\channel\FilterSync;
 use aquarelay\network\compression\ZlibCompressor;
-use aquarelay\network\encryption\EncryptionContext;
 use aquarelay\network\encryption\EncryptionException;
 use aquarelay\network\encryption\EncryptionUtils;
 use aquarelay\network\handler\upstream\AbstractUpstreamPacketHandler;
 use aquarelay\network\handler\upstream\UpstreamHandshakeHandler;
+use aquarelay\network\handler\upstream\UpstreamInGameHandler;
 use aquarelay\network\handler\upstream\UpstreamLoginHandler;
 use aquarelay\network\handler\upstream\UpstreamPreLoginHandler;
 use aquarelay\network\handler\upstream\UpstreamResourcePackHandler;
@@ -72,7 +76,7 @@ class NetworkSession
 	private int $sendBufferSize = 0;
 	private int $batchDepth = 0;
 	private ?bool $enableCompression = null;
-	private ?EncryptionContext $encryptionContext = null;
+	private readonly FilterSync $filterSync;
 	private ?int $protocolId = null;
 	private string $username = "";
 	private int $ping = -1;
@@ -98,6 +102,8 @@ class NetworkSession
 		$this->connectTime = microtime(true);
 		$packetLimit = $this->server->getConfig()->getNetworkSettings()->getMaxPacketsPerSecond();
 		$this->rateLimiter = $packetLimit > 0 ? new PacketRateLimiter($packetLimit, $this->connectTime) : null;
+
+		$this->filterSync = new FilterSync($this->sender->setFilter(...));
 
 		$this->manager->add($this);
 		$this->logger =new \PrefixedLogger($this->server->getLogger(), "NetworkSession: " . $this->getDisplayName());
@@ -153,7 +159,7 @@ class NetworkSession
 	}
 
 	/**
-	 * Expects the batch without the RakNet game packet ID.
+	 * Expects the decrypted batch without the RakNet game packet ID.
 	 */
 	public function handleEncodedPacket(string $payload) : void
 	{
@@ -162,9 +168,6 @@ class NetworkSession
 		}
 
 		$this->guard(function () use ($payload) : void {
-			if ($this->encryptionContext !== null) {
-				$payload = $this->encryptionContext->decrypt($payload);
-			}
 			$compressed = $this->enableCompression !== null;
 			$packets = [];
 			foreach (PacketBatchDecoder::decodeRaw($payload, $compressed) as $buffer) {
@@ -177,7 +180,56 @@ class NetworkSession
 			if ($compressed) {
 				$this->player?->flushBackend($packets, $payload);
 			}
+			if ($this->player !== null) {
+				$this->filterSync->update($this->getFilteredHandler(), $this->player->getRewriteData());
+			}
 		});
+	}
+
+	/**
+	 * Handles a batch that can go to the backend the way it is, unless something has changed since it was filtered.
+	 */
+	public function handlePassedBatch(string $payload, int $filterId, int $packetCount) : void
+	{
+		$backend = $this->player?->getDownstream();
+		if (
+			!$backend instanceof BackendConnection
+			|| !$this->filterSync->isCurrent($filterId, $this->getFilteredHandler(), $this->player->getRewriteData())
+			|| $this->rateLimiter?->consume(microtime(true), $packetCount) === false
+			|| !$backend->relayBatch($payload)
+		) {
+			$this->handleEncodedPacket($payload);
+		}
+	}
+
+	/**
+	 * Kicks the player because the network thread could not decrypt a packet.
+	 */
+	public function handleCorruptPacket(string $reason) : void
+	{
+		$this->guard(static fn() => throw new PacketHandlingException($reason));
+	}
+
+	/**
+	 * Returns null if every packet has to be looked at.
+	 */
+	private function getFilteredHandler() : ?UpstreamInGameHandler
+	{
+		return $this->handler instanceof UpstreamInGameHandler && !HandlerList::hasHandlers(ClientPacketEvent::class) ? $this->handler : null;
+	}
+
+	/**
+	 * Sends a batch from the backend as it is. Returns false if that is not possible.
+	 */
+	public function relayBatch(string $payload) : bool
+	{
+		if ($this->enableCompression !== true) {
+			return false;
+		}
+		$this->flushGamePacketQueue();
+		$this->sendEncoded($payload);
+
+		return true;
 	}
 
 	/**
@@ -291,7 +343,7 @@ class NetworkSession
 
 	public function sendEncoded(string $payload) : void
 	{
-		$this->sender->sendRawPacket($this->encryptionContext !== null ? $this->encryptionContext->encrypt($payload) : $payload);
+		$this->sender->sendRawPacket($payload);
 	}
 
 	public function enableCompression() : void
@@ -378,9 +430,10 @@ class NetworkSession
 		$salt = random_bytes(16);
 		$key = EncryptionUtils::deriveSharedKey($salt, $clientKey);
 
+		$this->flushGamePacketQueue();
+		$this->sender->enableEncryption($key);
 		$this->sendDataPacket(ServerToClientHandshakePacket::create(EncryptionUtils::createHandshakeJwt($salt)));
 		$this->flushGamePacketQueue();
-		$this->encryptionContext = EncryptionContext::fakeGCM($key);
 		$this->setHandler(new UpstreamHandshakeHandler($this, $this->server->getLogger()));
 	}
 

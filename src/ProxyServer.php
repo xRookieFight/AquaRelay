@@ -74,9 +74,11 @@ use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
 use function fwrite;
+use function intdiv;
 use function is_dir;
 use function max;
 use function microtime;
+use function min;
 use function mkdir;
 use function random_int;
 use function register_shutdown_function;
@@ -99,9 +101,12 @@ class ProxyServer
 	public const IS_DEVELOPMENT = false;
 	private const TICK_INTERVAL = 0.05;
 	private const MAX_TICK_DELAY = 1.0; // ticks we are even further behind with are skipped
+	private const MAX_NETWORK_THREADS = 4;
+	private const MIN_CONNECTIONS_PER_THREAD = 50;
 	public RakLibInterface $interface;
 	private ?NetherNetInterface $netherNetInterface = null;
-	private BackendTransport $rakNetBackendTransport;
+	/** @var list<BackendTransport> */
+	private array $rakNetBackendTransports = [];
 	private BackendTransport $netherNetBackendTransport;
 	private MainLogger $logger;
 	private ProxyConfig $config;
@@ -222,7 +227,8 @@ class ProxyServer
 		PacketPool::getInstance()->registerPacket($startGame);
 
 		$this->logger->info('Initializing RakLib Interface...');
-		$this->interface = new RakLibInterface($this->dataPath, $this->logger, $this->getAddress(), $this->getPort(), $this->getConfig()->getNetworkSettings()->getMaxMtu(), $this->sleeper);
+		$networkThreads = max(1, min(self::MAX_NETWORK_THREADS, intdiv(Utils::getCpuCount(), 2)));
+		$this->interface = new RakLibInterface($this->dataPath, $this->logger, $this->getAddress(), $this->getPort(), $this->getConfig()->getNetworkSettings()->getMaxMtu(), $this->sleeper, $networkThreads);
 		$this->interface->setName($this);
 
 		$this->authKeyStore = new AuthKeyStore($this->logger, $this->sleeper);
@@ -237,11 +243,13 @@ class ProxyServer
 
 		$this->logger->info('Initializing NetherNet Interface...');
 		$connectTimeout = $this->getConfig()->getNetworkSettings()->getBackendConnectTimeout();
-		$this->rakNetBackendTransport = new BackendTransport(
-			$this->sleeper,
-			fn(SleeperHandlerEntry $entry) => new RakNetBackendThread($this->logger, $entry, (float) $connectTimeout),
-			$this->logger
-		);
+		for ($i = 0; $i < $networkThreads; ++$i) {
+			$this->rakNetBackendTransports[] = new BackendTransport(
+				$this->sleeper,
+				fn(SleeperHandlerEntry $entry) => new RakNetBackendThread($this->logger, $entry, (float) $connectTimeout),
+				$this->logger
+			);
+		}
 		$this->netherNetBackendTransport = new BackendTransport(
 			$this->sleeper,
 			fn(SleeperHandlerEntry $entry) => new NetherNetBackendThread(
@@ -461,14 +469,26 @@ class ProxyServer
 	}
 
 	/**
-	 * Returns the threaded backend transport for the given transport type.
+	 * Returns the threaded backend transport a new connection of the given transport type should use.
 	 */
 	public function getBackendTransport(TransportType $transport) : BackendTransport
 	{
-		return match ($transport) {
-			TransportType::RAKNET => $this->rakNetBackendTransport,
-			TransportType::NETHERNET => $this->netherNetBackendTransport
-		};
+		if ($transport === TransportType::NETHERNET) {
+			return $this->netherNetBackendTransport;
+		}
+
+		$best = $this->rakNetBackendTransports[0];
+		foreach ($this->rakNetBackendTransports as $candidate) {
+			// small proxies don't need more than one thread
+			if ($candidate->getConnectionCount() < self::MIN_CONNECTIONS_PER_THREAD) {
+				return $candidate;
+			}
+			if ($candidate->getConnectionCount() < $best->getConnectionCount()) {
+				$best = $candidate;
+			}
+		}
+
+		return $best;
 	}
 
 	public function handleConsoleInput() : void
@@ -523,7 +543,9 @@ class ProxyServer
 		$this->taskScheduler->cancelAllTasks();
 		$this->taskScheduler->shutdown();
 
-		$this->rakNetBackendTransport->shutdown();
+		foreach ($this->rakNetBackendTransports as $transport) {
+			$transport->shutdown();
+		}
 		$this->netherNetBackendTransport->shutdown();
 		$this->netherNetInterface?->shutdown();
 		$this->interface->shutdown();

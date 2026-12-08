@@ -213,6 +213,14 @@ final class EntityIdRewriter
 	}
 
 	/**
+	 * Returns whether the packet starts with the runtime ID of an entity and has no other ID in it.
+	 */
+	public static function startsWithRuntimeId(int $packetId) : bool
+	{
+		return isset(self::LEADING_RUNTIME_ID_PACKET_IDS[$packetId]);
+	}
+
+	/**
 	 * Swaps $a and $b symmetrically so the mapping is its own inverse in both directions.
 	 */
 	public static function swap(int $id, int $a, int $b) : int

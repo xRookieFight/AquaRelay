@@ -25,23 +25,28 @@ declare(strict_types=1);
 namespace aquarelay\network\raklib;
 
 use aquarelay\event\default\server\QueryRegenerateEvent;
+use aquarelay\network\channel\GameChannel;
 use aquarelay\network\NetworkSession;
 use aquarelay\network\raklib\ipc\PthreadsChannelReader;
-use aquarelay\network\raklib\ipc\PthreadsChannelWriter;
 use aquarelay\network\TransportType;
 use aquarelay\ProxyServer;
 use aquarelay\utils\MainLogger;
 use aquarelay\utils\Utils;
 use pmmp\thread\Thread as NativeThread;
+use pmmp\thread\ThreadSafeArray;
 use pocketmine\snooze\SleeperHandler;
 use pocketmine\snooze\SleeperHandlerEntry;
 use raklib\generic\DisconnectReason;
+use raklib\generic\SocketException;
 use raklib\protocol\EncapsulatedPacket;
 use raklib\protocol\PacketReliability;
 use raklib\server\ipc\RakLibToUserThreadMessageReceiver;
 use raklib\server\ipc\UserToRakLibThreadMessageSender;
 use raklib\server\ServerEventListener;
+use raklib\server\ServerSocket;
+use raklib\utils\InternetAddress;
 use function addcslashes;
+use function count;
 use function implode;
 use function random_int;
 use function rtrim;
@@ -58,7 +63,8 @@ class RakLibInterface implements ServerEventListener
 	private int $tickCounter = 0;
 
 	private readonly SleeperHandlerEntry $sleeperEntry;
-	private RakLibServerThread $thread;
+	/** @var list<RakLibServerThread> */
+	private readonly array $threads;
 	private RakLibToUserThreadMessageReceiver $eventReceiver;
 	private UserToRakLibThreadMessageSender $interface;
 
@@ -78,18 +84,34 @@ class RakLibInterface implements ServerEventListener
 	private $onPing;
 	private int $rakServerId;
 
-	public function __construct(string $mainPath, MainLogger $logger, string $address, int $port, int $maxMtu, SleeperHandler $sleeper)
-	{
+	/**
+	 * @param int $threadCount only Linux can use more than one
+	 */
+	public function __construct(
+		string $mainPath,
+		private readonly MainLogger $logger,
+		private readonly string $address,
+		private readonly int $port,
+		int $maxMtu,
+		SleeperHandler $sleeper,
+		int $threadCount = 1
+	) {
+		if (!SharedServerSocket::isSupported()) {
+			$threadCount = 1;
+		}
+
 		$this->rakServerId = random_int(0, 1000000);
 		$this->sleeperEntry = $sleeper->addNotifier($this->processEvents(...));
-		$this->thread = new RakLibServerThread($mainPath, $logger, $address, $port, $maxMtu, self::RAKNET_PROTOCOL_VERSION, $this->rakServerId, $this->sleeperEntry);
 
-		$this->eventReceiver = new RakLibToUserThreadMessageReceiver(
-			new PthreadsChannelReader($this->thread->getReadBuffer())
-		);
-		$this->interface = new UserToRakLibThreadMessageSender(
-			new PthreadsChannelWriter($this->thread->getWriteBuffer())
-		);
+		$events = new ThreadSafeArray();
+		$threads = [];
+		for ($i = 0; $i < $threadCount; ++$i) {
+			$threads[] = new RakLibServerThread($mainPath, $logger, $address, $port, $maxMtu, self::RAKNET_PROTOCOL_VERSION, $this->rakServerId, $this->sleeperEntry, $events, $i, $threadCount);
+		}
+		$this->threads = $threads;
+
+		$this->eventReceiver = new RakLibToUserThreadMessageReceiver(new PthreadsChannelReader($events));
+		$this->interface = new RakLibThreadPool($threads);
 	}
 
 	public function getInterface() : UserToRakLibThreadMessageSender
@@ -107,7 +129,19 @@ class RakLibInterface implements ServerEventListener
 
 	public function start() : void
 	{
-		$this->thread->start(NativeThread::INHERIT_NONE);
+		if (count($this->threads) > 1) {
+			// threads that share the port would share it with a second proxy as well
+			try {
+				(new ServerSocket(new InternetAddress($this->address, $this->port, 4)))->close();
+			} catch (SocketException $e) {
+				$this->logger->error('Socket bind failed: ' . $e->getMessage());
+
+				return;
+			}
+		}
+		foreach ($this->threads as $thread) {
+			$thread->start(NativeThread::INHERIT_NONE);
+		}
 	}
 
 	private function processEvents() : void
@@ -149,8 +183,14 @@ class RakLibInterface implements ServerEventListener
 
 	public function shutdown() : void
 	{
-		$this->thread->stop();
-		$this->thread->join();
+		foreach ($this->threads as $thread) {
+			$thread->stop();
+		}
+		foreach ($this->threads as $thread) {
+			if ($thread->isStarted()) {
+				$thread->join();
+			}
+		}
 	}
 
 	public function onClientConnect(int $sessionId, string $address, int $port, int $clientID) : void
@@ -166,9 +206,47 @@ class RakLibInterface implements ServerEventListener
 	public function onPacketReceive(int $sessionId, string $packet) : void
 	{
 		$session = $this->sessions[$sessionId] ?? null;
-		if ($session !== null && $packet !== '' && $packet[0] === self::MCPE_RAKNET_PACKET_ID) {
-			($this->onPacket)($session, substr($packet, 1));
+		if ($session === null) {
+			return;
 		}
+
+		$data = substr($packet, 1);
+		switch ($packet[0]) {
+			case self::MCPE_RAKNET_PACKET_ID:
+				($this->onPacket)($session, $data);
+				break;
+			case RakLibServer::MESSAGE_PASSED:
+				[$filterId, $packetCount, $payload] = GameChannel::decodePassing($data);
+				$session->handlePassedBatch($payload, $filterId, $packetCount);
+				break;
+			case RakLibServer::MESSAGE_CORRUPT:
+				$session->handleCorruptPacket($data);
+				break;
+		}
+	}
+
+	/**
+	 * Encrypts everything that is received or sent after the next packet.
+	 */
+	public function enableEncryption(int $sessionId, string $key) : void
+	{
+		$this->sendToThread($sessionId, RakLibServer::MESSAGE_ENCRYPT . $key);
+	}
+
+	/**
+	 * @param string $filter what GameChannel::encodeFilter() returned
+	 */
+	public function setFilter(int $sessionId, string $filter) : void
+	{
+		$this->sendToThread($sessionId, RakLibServer::MESSAGE_FILTER . $filter);
+	}
+
+	private function sendToThread(int $sessionId, string $message) : void
+	{
+		$pk = new EncapsulatedPacket();
+		$pk->buffer = $message;
+		$pk->reliability = PacketReliability::RELIABLE;
+		$this->interface->sendEncapsulated($sessionId, $pk);
 	}
 
 	public function onClientDisconnect(int $sessionId, int $reason) : void

@@ -49,6 +49,13 @@ class NetherNetPacketSender implements PacketSender
 		}
 	}
 
+	public function enableEncryption(string $key) : void
+	{
+		throw new \LogicException('NetherNet has an encrypted connection already');
+	}
+
+	public function setFilter(string $filter) : void {}
+
 	public function close() : void
 	{
 		if (!$this->isClosed) {

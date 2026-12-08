@@ -30,5 +30,17 @@ interface PacketSender
 
 	public function sendRawPacket(string $buffer) : void;
 
+	/**
+	 * Encrypts everything that is received or sent after the next packet.
+	 */
+	public function enableEncryption(string $key) : void;
+
+	/**
+	 * Sets the filter for received batches, transports are free to ignore it.
+	 *
+	 * @param string $filter what GameChannel::encodeFilter() returned
+	 */
+	public function setFilter(string $filter) : void;
+
 	public function close() : void;
 }

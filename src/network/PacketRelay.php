@@ -27,6 +27,7 @@ namespace aquarelay\network;
 use aquarelay\event\default\network\BackendPacketEvent;
 use aquarelay\event\default\network\ClientPacketEvent;
 use aquarelay\event\HandlerList;
+use aquarelay\network\channel\BatchFilter;
 use aquarelay\network\handler\downstream\AbstractDownstreamPacketHandler;
 use aquarelay\network\handler\upstream\AbstractUpstreamPacketHandler;
 use aquarelay\network\protocol\EntityIdRewriter;
@@ -40,6 +41,7 @@ use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\PacketDecodeException;
 use pocketmine\network\mcpe\protocol\PacketHandlerDefaultImplTrait;
 use pocketmine\network\mcpe\protocol\PacketPool;
+use pocketmine\network\mcpe\protocol\PlayerAuthInputPacket;
 use pocketmine\network\mcpe\protocol\ServerboundPacket;
 use function is_subclass_of;
 use function str_starts_with;
@@ -55,6 +57,9 @@ final class PacketRelay
 
 	/** @var array<int, bool> */
 	private static array $serverbound = [];
+
+	/** @var array<class-string, array<int, array<int, int>>> by handler class and whether IDs are rewritten */
+	private static array $filterRules = [];
 
 	private function __construct() {}
 
@@ -227,6 +232,43 @@ final class PacketRelay
 		}
 
 		return $modified ? self::encode($packet, $protocolId) : $buffer;
+	}
+
+	/**
+	 * Returns a filter that only lets batches pass if toClient() or toBackend() would not change anything in them. Events
+	 * are not considered.
+	 */
+	public static function createFilter(AbstractDownstreamPacketHandler|AbstractUpstreamPacketHandler $handler, RewriteData $rewriteData) : BatchFilter
+	{
+		$toBackend = $handler instanceof AbstractUpstreamPacketHandler;
+		$needsRewrite = $rewriteData->needsRewrite();
+		$defaultRule = $toBackend ? BatchFilter::STOP : BatchFilter::PASS;
+
+		if (!isset(self::$filterRules[$handler::class][(int) $needsRewrite])) {
+			$handledIds = self::getHandledIds($handler);
+			$rules = [];
+			for ($id = 0; $id <= DataPacket::PID_MASK; ++$id) {
+				$rule = match (true) {
+					isset($handledIds[$id]), $toBackend && !self::isServerbound($id) => BatchFilter::STOP,
+					!$needsRewrite, !EntityIdRewriter::canRewrite($id) => BatchFilter::PASS,
+					EntityIdRewriter::startsWithRuntimeId($id) => BatchFilter::CHECK_RUNTIME_ID,
+					$id === PlayerAuthInputPacket::NETWORK_ID => BatchFilter::CHECK_RAW,
+					default => BatchFilter::STOP
+				};
+				if ($rule !== $defaultRule) {
+					$rules[$id] = $rule;
+				}
+			}
+			self::$filterRules[$handler::class][(int) $needsRewrite] = $rules;
+		}
+
+		$ids = new RewriteData();
+		$ids->entityId = $rewriteData->entityId;
+		$ids->originalEntityId = $rewriteData->originalEntityId;
+		$ids->uniqueEntityId = $rewriteData->uniqueEntityId;
+		$ids->originalUniqueEntityId = $rewriteData->originalUniqueEntityId;
+
+		return new BatchFilter(self::$filterRules[$handler::class][(int) $needsRewrite], $defaultRule, $ids);
 	}
 
 	/**
