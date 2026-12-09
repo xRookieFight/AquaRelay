@@ -97,7 +97,7 @@ use const STDERR;
 class ProxyServer
 {
 	public const NAME = 'AquaRelay';
-	public const VERSION = '1.1.0'; // Semver
+	public const VERSION = '1.1.1'; // Semver
 	public const IS_DEVELOPMENT = false;
 	private const TICK_INTERVAL = 0.05;
 	private const MAX_TICK_DELAY = 1.0; // ticks we are even further behind with are skipped
