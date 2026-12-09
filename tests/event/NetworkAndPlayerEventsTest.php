@@ -161,7 +161,7 @@ final class NetworkAndPlayerEventsTest extends TestCase
 		self::assertSame($disabledRaw, PacketRelay::toBackend($disabledRaw, $handler, ProtocolInfo::CURRENT_PROTOCOL, null, $session));
 
 		// Client TransferPacket is rejected even if a listener tries to allow or inject it.
-		$transferRaw = PacketRelay::encode(TransferPacket::create('evil', 19132, false, null), ProtocolInfo::CURRENT_PROTOCOL);
+		$transferRaw = PacketRelay::encode(TransferPacket::create('evil', 19132, false, null, null), ProtocolInfo::CURRENT_PROTOCOL);
 		self::assertNull(PacketRelay::toBackend($transferRaw, $handler, ProtocolInfo::CURRENT_PROTOCOL, null, $session));
 	}
 

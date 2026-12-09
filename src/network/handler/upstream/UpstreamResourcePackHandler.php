@@ -37,6 +37,7 @@ use pocketmine\network\mcpe\protocol\ResourcePackStackPacket;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
 use pocketmine\network\mcpe\protocol\types\ChunkPosition;
 use pocketmine\network\mcpe\protocol\types\Experiments;
+use pocketmine\network\mcpe\protocol\types\resourcepacks\EditorPackType;
 use function array_shift;
 
 class UpstreamResourcePackHandler extends AbstractUpstreamPacketHandler
@@ -74,7 +75,7 @@ class UpstreamResourcePackHandler extends AbstractUpstreamPacketHandler
 				if ($packsEnabled) {
 					$this->session->sendDataPacket($packManager->getStackPacket(), true);
 				} else {
-					$pk = ResourcePackStackPacket::create([], [], false, '*', new Experiments([], false), false);
+					$pk = ResourcePackStackPacket::create([], [], false, '*', new Experiments([], false), EditorPackType::NONE);
 					$this->session->sendDataPacket($pk, true);
 				}
 

@@ -56,7 +56,7 @@ use pocketmine\network\mcpe\protocol\ServerToClientHandshakePacket;
 use pocketmine\network\mcpe\protocol\SetTitlePacket;
 use pocketmine\network\mcpe\protocol\TextPacket;
 use pocketmine\network\mcpe\protocol\ToastRequestPacket;
-use raklib\generic\DisconnectReason;
+use pocketmine\network\mcpe\protocol\types\DisconnectReason;
 use function count;
 use function json_encode;
 use function microtime;
@@ -372,7 +372,7 @@ class NetworkSession
 		if ($this->closing || !$this->connected) {
 			return;
 		}
-		$this->sendDataPacket(DisconnectPacket::create(DisconnectReason::CLIENT_DISCONNECT, $reason, ''));
+		$this->sendDataPacket(DisconnectPacket::create(DisconnectReason::UNKNOWN, $reason, ''));
 		$this->flushGamePacketQueue();
 		$this->closeLater($logReason ?? $reason);
 		$this->removePlayer();

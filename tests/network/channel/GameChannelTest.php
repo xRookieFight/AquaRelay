@@ -67,7 +67,7 @@ final class GameChannelTest extends TestCase
 
 	public function testOneHandledPacketStopsTheBatch() : void
 	{
-		$batch = [$this->encode(SetTimePacket::create(5)), $this->encode(TransferPacket::create('a', 1, false, null))];
+		$batch = [$this->encode(SetTimePacket::create(5)), $this->encode(TransferPacket::create('a', 1, false, null, null))];
 
 		self::assertNull($this->toClient()->countPassing($this->zlib($batch)));
 	}

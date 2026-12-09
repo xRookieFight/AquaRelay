@@ -526,7 +526,7 @@ class Player implements CommandSender, PermissionHolder
 		}
 
 		$server = $connection->getServer();
-		$isShutdown = DisconnectClassifier::isShutdown($packet->reason, $packet->message);
+		$isShutdown = DisconnectClassifier::isShutdown($packet->reason->value, $packet->message);
 		$connection->close();
 
 		if ($isShutdown) {

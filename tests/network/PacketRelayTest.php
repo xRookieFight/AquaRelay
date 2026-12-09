@@ -43,7 +43,7 @@ final class PacketRelayTest extends TestCase
 	public function testClientTransferPacketIsRejected() : void
 	{
 		$handler = $this->createUpstreamHandler(forwardUnhandled: true);
-		$raw = PacketRelay::encode(TransferPacket::create('evil.example', 19132, false, null), ProtocolInfo::CURRENT_PROTOCOL);
+		$raw = PacketRelay::encode(TransferPacket::create('evil.example', 19132, false, null, null), ProtocolInfo::CURRENT_PROTOCOL);
 
 		self::assertNull(PacketRelay::toBackend($raw, $handler, ProtocolInfo::CURRENT_PROTOCOL));
 	}

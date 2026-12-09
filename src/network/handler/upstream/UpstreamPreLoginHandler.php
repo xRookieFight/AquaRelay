@@ -30,6 +30,7 @@ use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use pocketmine\network\mcpe\protocol\RequestNetworkSettingsPacket;
 use pocketmine\network\mcpe\protocol\types\CompressionAlgorithm;
+use pocketmine\network\mcpe\protocol\types\SCTPRecoveryProfile;
 use function in_array;
 
 class UpstreamPreLoginHandler extends AbstractUpstreamPacketHandler
@@ -58,7 +59,8 @@ class UpstreamPreLoginHandler extends AbstractUpstreamPacketHandler
 			CompressionAlgorithm::ZLIB,
 			false,
 			0,
-			0
+			0,
+			SCTPRecoveryProfile::CONSERVATIVE
 		);
 		$this->session->sendDataPacket($pk, true);
 		$this->session->enableCompression();

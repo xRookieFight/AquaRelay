@@ -34,6 +34,7 @@ use pocketmine\network\mcpe\protocol\ResourcePacksInfoPacket;
 use pocketmine\network\mcpe\protocol\ResourcePackStackPacket;
 use pocketmine\network\mcpe\protocol\types\Experiments;
 use pocketmine\network\mcpe\protocol\types\resourcepacks\BehaviorPackInfoEntry;
+use pocketmine\network\mcpe\protocol\types\resourcepacks\EditorPackType;
 use pocketmine\network\mcpe\protocol\types\resourcepacks\ResourcePackInfoEntry;
 use pocketmine\network\mcpe\protocol\types\resourcepacks\ResourcePackStackEntry;
 use pocketmine\network\mcpe\protocol\types\resourcepacks\ResourcePackType;
@@ -149,7 +150,7 @@ final class ResourcePackManager
 			false,
 			ProtocolInfo::MINECRAFT_VERSION_NETWORK,
 			new Experiments([], false),
-			false
+			EditorPackType::NONE
 		);
 	}
 
@@ -304,7 +305,7 @@ final class ResourcePackManager
 			$this->settings->isForceAccept(),
 			ProtocolInfo::MINECRAFT_VERSION_NETWORK,
 			new Experiments([], false),
-			false
+			EditorPackType::NONE
 		);
 	}
 
