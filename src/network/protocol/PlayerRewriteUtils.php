@@ -34,6 +34,7 @@ use pocketmine\network\mcpe\protocol\LevelEventPacket;
 use pocketmine\network\mcpe\protocol\MobEffectPacket;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
+use pocketmine\network\mcpe\protocol\PlayerActionPacket;
 use pocketmine\network\mcpe\protocol\PlayerListPacket;
 use pocketmine\network\mcpe\protocol\RemoveActorPacket;
 use pocketmine\network\mcpe\protocol\RemoveObjectivePacket;
@@ -46,6 +47,7 @@ use pocketmine\network\mcpe\protocol\types\DimensionIds;
 use pocketmine\network\mcpe\protocol\types\GameMode;
 use pocketmine\network\mcpe\protocol\types\GameRule;
 use pocketmine\network\mcpe\protocol\types\LevelEvent;
+use pocketmine\network\mcpe\protocol\types\PlayerAction;
 use pocketmine\network\mcpe\protocol\types\PlayerListEntry;
 use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
@@ -184,6 +186,8 @@ final class PlayerRewriteUtils
 		}
 
 		$session->sendDataPacket(ChangeDimensionPacket::create($dimensionId, $position, true, null));
+		$zero = new BlockPosition(0, 0, 0);
+		$session->sendDataPacket(PlayerActionPacket::create($runtimeId, PlayerAction::DIMENSION_CHANGE_ACK, $zero, $zero, 0));
 
 		if ($chunks) {
 			self::injectChunkPublisherUpdate($session, BlockPosition::fromVector3($position), 3);
